@@ -34,6 +34,7 @@ results/   exported results (joint centres and axes, logs)
 | `03c_coupling_sliders_ui.py` | DIP–PIP coupling, sliders (fist, spread, opposition), wrist motion ratio, *Hand Rig* panel | yes |
 | `04a_collisions_detect.py` | finger-bone collision detection (proxies, safety distance, colouring, range check), *Hand Rig – collisions* panel | yes |
 | `04b_collisions_stop.py` | stop motion on collision (bisection to the last valid pose), panel toggle; replaces the 04a module | yes |
+| `05a_collision_deflect.py` | collision-avoiding trajectories: correction layer `MCH_cor_*`, contact Jacobian + weighted QP, decay, sub-steps, trajectory baking; response mode Off / Stop / Deflect; replaces the 04a/04b module | yes |
 | `99_run_rig.py` | runs 02 → 03a → 03b → 03c | yes |
 
 \* `02` deletes and rebuilds the rig → always re-run `03a`, `03b`, `03c` afterwards (easiest via `99_run_rig.py`).
