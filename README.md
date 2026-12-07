@@ -32,6 +32,7 @@ results/   exportované výsledky (středy a osy kloubů, výpisy)
 | `03a_controls_rom.py` | ovládací kroužky, limity rozsahu pohybu (ROM) | ano |
 | `03b_ik.py` | IK prstů a palce, přepínač FK/IK | ano |
 | `03c_coupling_sliders_ui.py` | vazba DIP–PIP, posuvníky (pěst, roztažení, opozice), poměr pohybu zápěstí, panel *Hand Rig* | ano |
+| `04a_collisions_detect.py` | detekce kolizí kostí prstů (proxy, bezpečná vzdálenost, obarvení, kontrola rozsahu), panel *Hand Rig – kolize* | ano |
 | `99_run_rig.py` | spustí 02 → 03a → 03b → 03c | ano |
 
 \* `02` rig smaže a postaví znovu → vždy po něm spustit `03a`, `03b`, `03c` (nejsnáze `99_run_rig.py`).
