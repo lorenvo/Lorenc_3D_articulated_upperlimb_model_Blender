@@ -1,0 +1,17 @@
+# Blender
+*.blend
+*.blend1
+*.blend2
+
+# Data z datasetu (Kerkhof et al. 2018, MorphoSource) – neredistribuovat
+*.stl
+*.STL
+*.nrrd
+*.nii
+*.nii.gz
+data/
+
+# Python / system
+__pycache__/
+*.pyc
+.DS_Store
