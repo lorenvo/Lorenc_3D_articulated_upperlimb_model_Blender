@@ -10,8 +10,9 @@
 import os, runpy, time
 
 # --- 1. Parametry ---
-REPO  = "/Users/vojtechlorenc/Diplomova_prace_Lorenc/blender"   # uprav podle umisteni klonu
-STEPS = ["02_build_armature.py", "03a_controls_rom.py", "03b_ik.py"]
+REPO  = "/Users/vojtechlorenc/Diplomova_prace-/blender"   # uprav podle umisteni klonu
+STEPS = ["02_build_armature.py", "03a_controls_rom.py", "03b_ik.py",
+         "03c_coupling_sliders_ui.py"]
 
 # --- 2. Spusteni ---
 T0 = time.time()

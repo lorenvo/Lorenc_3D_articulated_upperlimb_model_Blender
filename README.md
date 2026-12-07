@@ -31,9 +31,10 @@ results/   exportované výsledky (středy a osy kloubů, výpisy)
 | `02_build_armature.py` | armatura, osa pronace/supinace, `CTRL_wrist`, tuhé navázání meshů | ano* |
 | `03a_controls_rom.py` | ovládací kroužky, limity rozsahu pohybu (ROM) | ano |
 | `03b_ik.py` | IK prstů a palce, přepínač FK/IK | ano |
-| `99_run_rig.py` | spustí 02 → 03a → 03b | ano |
+| `03c_coupling_sliders_ui.py` | vazba DIP–PIP, posuvníky (pěst, roztažení, opozice), poměr pohybu zápěstí, panel *Hand Rig* | ano |
+| `99_run_rig.py` | spustí 02 → 03a → 03b → 03c | ano |
 
-\* `02` rig smaže a postaví znovu → vždy po něm spustit `03a`, `03b` (nejsnáze `99_run_rig.py`).
+\* `02` rig smaže a postaví znovu → vždy po něm spustit `03a`, `03b`, `03c` (nejsnáze `99_run_rig.py`).
 
 ## Konvence rigu
 
@@ -49,3 +50,12 @@ results/   exportované výsledky (středy a osy kloubů, výpisy)
 - El-Shennawy M. et al. (2001), *J Hand Surg* 26A:1030–1035 – CMC II–V
 - Cooney W. P. et al. (1981), *J Bone Joint Surg* – CMC I (F/E 53°, A/A 42°)
 - Hollister A. et al. (1992) – mimoběžné osy CMC I
+- Mentzel M. et al. (2011) – vazba DIP/PIP při sevření pěsti (II 0,77; III 0,75; IV 0,75; V 0,57)
+- Kim et al. (2006), *J Korean Orthop Assoc* 41:315–321 – podíl radiokarpálního a mediokarpálního kloubu na flexi/extenzi zápěstí
+
+## Panel Hand Rig
+
+3D viewport → `N` → záložka **Hand Rig**: posuvníky pozic, vazba DIP–PIP, FK/IK pro každý prst
+(tlačítko vybere IK cíl), poměr pohybu zápěstí, výchozí póza. Panel je v textovém bloku
+`handrig_ui.py` (Register) – po otevření `.blend` se načte, pokud je povoleno
+*Preferences → Save & Load → Auto Run Python Scripts*.
