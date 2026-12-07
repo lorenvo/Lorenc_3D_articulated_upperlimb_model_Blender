@@ -1,41 +1,41 @@
 # =============================================================================
-# 03c_coupling_sliders_ui.py — Faze 3c: vazba DIP–PIP, posuvniky pozic,
-#                              pomer pohybu zapesti, panel "Hand Rig"
+# 03c_coupling_sliders_ui.py — Phase 3c: DIP–PIP coupling, pose sliders,
+#                              wrist motion ratio, "Hand Rig" panel
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : HandRig (02), CTRL kosti + ROM + vlastnosti <osa>_sign/_scan_deg (03a),
-#             IK cile CTRL_ik_tip_* (03b)
-# Vystup    : - COUPLE_DIP (Copy Rotation ADD z CTRL_mp na CTRL_dp, FK rezim)
-#             - akce ACT_fist / ACT_spread / ACT_opp + Action constrainty na CTRL
-#             - vlastnosti na objektu HandRig: fist, spread, thumb_opp, dip_couple
-#             - drivery zapesti s rozdilnym pomerem pro flexi/extenzi a rad./ulnarni dukci
-#             - textovy blok "handrig_ui.py" (panel v N-panelu, zalozka "Hand Rig")
-# Opakovani : ano – smaze a znovu vytvori sve prvky
-# Zavisi na : 02, 03a, 03b  (po opakovanem 03a spustit znovu i 03c)
-# Zdroje    : DIP/PIP – Mentzel et al. 2011 (otevirani/zavirani pesti):
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : HandRig (02), CTRL bones + ROM + properties <axis>_sign/_scan_deg (03a),
+#             IK targets CTRL_ik_tip_* (03b)
+# Output    : - COUPLE_DIP (Copy Rotation ADD from CTRL_mp to CTRL_dp, FK mode)
+#             - actions ACT_fist / ACT_spread / ACT_opp + Action constraints on CTRL
+#             - properties on the HandRig object: fist, spread, thumb_opp, dip_couple
+#             - wrist drivers with separate ratios for flexion/extension and radial/ulnar deviation
+#             - text block "handrig_ui.py" (N-panel, tab "Hand Rig")
+# Re-run    : yes – deletes and recreates its own elements
+# Depends on: 02, 03a, 03b  (after re-running 03a, re-run 03c as well)
+# Sources   : DIP/PIP – Mentzel et al. 2011 (opening/closing the fist):
 #               II 0.77, III 0.75, IV 0.75, V 0.57
-#             zapesti – Kim et al. 2006, J Korean Orthop Assoc 41:315–321:
-#               podil mediokarpalniho kloubu ve flexi 65–72 %, v extenzi 37–78 %
-#               -> radiokarpalni podil ~0.32 (flexe), ~0.45 (extenze)
-#             radialni/ulnarni dukce – 0.5 (NEOVERENO, k doplneni z literatury)
-# Pozn.     : vazba DIP je prirustkova (zmena DIP = pomer x zmena PIP od polohy
-#             ve skenu); v IK rezimu se neuplatni. Posuvniky pusobi jen na FK.
-#             Pozice opozice palce je heuristicka (smer CMC rotaci k JC_PIP_IV).
+#             wrist – Kim et al. 2006, J Korean Orthop Assoc 41:315–321:
+#               midcarpal contribution in flexion 65–72 %, in extension 37–78 %
+#               -> radiocarpal share ~0.32 (flexion), ~0.45 (extension)
+#             radial/ulnar deviation – 0.5 (UNVERIFIED, to be sourced from literature)
+# Notes     : DIP coupling is incremental (change of DIP = ratio x change of PIP from the
+#             scanned position); not applied in IK mode. Sliders act on FK only.
+#             The thumb opposition pose is heuristic (CMC rotations towards JC_PIP_IV).
 # =============================================================================
 import bpy, math
 import numpy as np
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
 FINGERS = ["II", "III", "IV", "V"]
 DIP_RATIO = {"II": 0.77, "III": 0.75, "IV": 0.75, "V": 0.57}           # Mentzel et al. 2011
-WRIST = {"rc_flex": 0.32, "rc_ext": 0.45, "rc_rad": 0.5, "rc_uln": 0.5}  # radiokarpalni podil
-# Sevreni pesti – cilove anatomicke uhly [deg] (DIP dopocita vazba)
+WRIST = {"rc_flex": 0.32, "rc_ext": 0.45, "rc_rad": 0.5, "rc_uln": 0.5}  # radiocarpal share
+# Fist – target anatomical angles [deg] (DIP follows from the coupling)
 FIST = {"mcp": 85.0, "pip": 95.0, "cmc4": 10.0, "cmc5": 15.0, "mcp1": 40.0, "ip1": 50.0}
-# Roztazeni prstu – zmena MCP dukce [deg] od skenu, + = ulnarne
+# Finger spread – change of MCP deviation [deg] from the scan, + = ulnar
 SPREAD_ABD = {"II": -15.0, "III": 0.0, "IV": 10.0, "V": 20.0}   # spread = +1
 SPREAD_ADD = {"II": 5.0, "III": 0.0, "IV": -5.0, "V": -10.0}    # spread = -1
-# Opozice palce – zmena [deg] od skenu
+# Thumb opposition – change [deg] from the scan
 OPP = {"cmc1_fe": 20.0, "cmc1_aa": 15.0, "mcp1": 20.0, "ip1": 15.0}
 
 arm = bpy.data.objects[RIG]
@@ -43,7 +43,7 @@ if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 ad = arm.animation_data or arm.animation_data_create()
 
-# --- 2. Uklid predchoziho behu ---
+# --- 2. Cleanup of the previous run ---
 MY_CONS = ("COUPLE_DIP", "ACT_fist", "ACT_spread", "ACT_opp")
 for fc in list(ad.drivers):
     if any(n in fc.data_path for n in MY_CONS):
@@ -56,23 +56,23 @@ for an in ("ACT_fist", "ACT_spread", "ACT_opp"):
     if an in bpy.data.actions:
         bpy.data.actions.remove(bpy.data.actions[an])
 
-# --- 3. Vlastnosti (posuvniky) ---
+# --- 3. Properties (sliders) ---
 def add_prop(owner, name, val, mn, mx, desc):
     owner[name] = val
     owner.id_properties_ui(name).update(min=mn, max=mx, soft_min=mn, soft_max=mx, description=desc)
 
-add_prop(arm, "fist", 0.0, 0.0, 1.0, "Sevreni pesti (FK)")
-add_prop(arm, "spread", 0.0, -1.0, 1.0, "Roztazeni (+) / priblizeni (-) prstu (FK)")
-add_prop(arm, "thumb_opp", 0.0, 0.0, 1.0, "Opozice palce (FK)")
-add_prop(arm, "dip_couple", 1.0, 0.0, 1.0, "Vazba DIP na PIP (0 = vypnuto)")
+add_prop(arm, "fist", 0.0, 0.0, 1.0, "Fist (FK)")
+add_prop(arm, "spread", 0.0, -1.0, 1.0, "Spread (+) / close (-) fingers (FK)")
+add_prop(arm, "thumb_opp", 0.0, 0.0, 1.0, "Thumb opposition (FK)")
+add_prop(arm, "dip_couple", 1.0, 0.0, 1.0, "DIP–PIP coupling (0 = off)")
 cw = arm.pose.bones["CTRL_wrist"]
 for k in ("rc_dev",):
     if k in cw:
         del cw[k]
 for k, v in WRIST.items():
-    add_prop(cw, k, v, 0.0, 1.0, "Podil radiokarpalniho kloubu")
+    add_prop(cw, k, v, 0.0, 1.0, "Radiocarpal share")
 
-# --- 4. Pomocne funkce ---
+# --- 4. Helper functions ---
 def driver_on(owner_struct, path, expr, variables, index=-1):
     fc = owner_struct.driver_add(path, index) if index >= 0 else owner_struct.driver_add(path)
     d = fc.driver; d.type = 'SCRIPTED'
@@ -90,7 +90,7 @@ def to_top(pb, con):
         pb.constraints.move(i, rom)
 
 def pose_val(bone, axis, target=None, delta=None):
-    """Hodnota rotace pozy [rad] pro anatomicky cil nebo zmenu, orezana na ROM."""
+    """Pose rotation [rad] for an anatomical target or change, clamped to ROM."""
     pb = arm.pose.bones[bone]; a = axis.lower()
     s = pb.get(f"{axis}_sign", 1.0); a0 = pb.get(f"{axis}_scan_deg", 0.0)
     d = (target - a0) if target is not None else delta
@@ -98,10 +98,10 @@ def pose_val(bone, axis, target=None, delta=None):
     rom = pb.constraints["ROM"]
     return max(getattr(rom, f"min_{a}"), min(getattr(rom, f"max_{a}"), th))
 
-# --- 5. Vazba DIP–PIP (FK) ---
+# --- 5. DIP–PIP coupling (FK) ---
 for f in FINGERS:
     pd = arm.pose.bones[f"CTRL_dp_{f}"]
-    add_prop(pd, "dip_ratio", DIP_RATIO[f], 0.0, 1.0, "Pomer zmeny DIP / zmeny PIP")
+    add_prop(pd, "dip_ratio", DIP_RATIO[f], 0.0, 1.0, "Ratio of DIP change / PIP change")
     c = pd.constraints.new('COPY_ROTATION'); c.name = "COUPLE_DIP"
     c.target = arm; c.subtarget = f"CTRL_mp_{f}"
     c.use_x = True; c.use_y = False; c.use_z = False
@@ -110,9 +110,9 @@ for f in FINGERS:
     driver_on(c, "influence", "on*r",
               {"on": '["dip_couple"]', "r": f'pose.bones["CTRL_dp_{f}"]["dip_ratio"]'})
 
-# --- 6. Akce pozic (fist, spread, opp) ---
+# --- 6. Pose actions (fist, spread, opp) ---
 def make_action(name, frames):
-    """frames: {snimek: {kost: (rx, ry, rz)}} – nezadane kosti = 0."""
+    """frames: {frame: {bone: (rx, ry, rz)}} – bones not given = 0."""
     bones = sorted(set().union(*[set(d) for d in frames.values()]))
     prev = ad.action
     saved = {b: tuple(arm.pose.bones[b].rotation_euler) for b in bones}
@@ -148,7 +148,7 @@ for pb in arm.pose.bones:
     if pb.name.startswith("CTRL_") and not pb.name.startswith("CTRL_ik_tip_"):
         pb.rotation_euler = (0, 0, 0)
 
-# 6a. Sevreni pesti
+# 6a. Fist
 fist = {}
 for f in FINGERS:
     fist[f"CTRL_pp_{f}"] = (pose_val(f"CTRL_pp_{f}", "X", target=FIST["mcp"]), 0.0, 0.0)
@@ -160,13 +160,13 @@ fist["CTRL_dp_I"] = (pose_val("CTRL_dp_I", "X", target=FIST["ip1"]), 0.0, 0.0)
 act, bones = make_action("ACT_fist", {0: {}, 10: fist})
 add_action_con(act, bones, "ACT_fist", "v", '["fist"]')
 
-# 6b. Roztazeni prstu (snimek 0 = priblizeni, 5 = sken, 10 = roztazeni)
+# 6b. Finger spread (frame 0 = closed, 5 = scan, 10 = spread)
 add_ = {f"CTRL_pp_{f}": (0.0, 0.0, pose_val(f"CTRL_pp_{f}", "Z", delta=SPREAD_ADD[f])) for f in FINGERS}
 abd_ = {f"CTRL_pp_{f}": (0.0, 0.0, pose_val(f"CTRL_pp_{f}", "Z", delta=SPREAD_ABD[f])) for f in FINGERS}
 act, bones = make_action("ACT_spread", {0: add_, 5: {}, 10: abd_})
 add_action_con(act, bones, "ACT_spread", "(v+1)/2", '["spread"]')
 
-# 6c. Opozice palce – smer CMC rotaci k JC_PIP_IV (heuristika)
+# 6c. Thumb opposition – CMC rotations towards JC_PIP_IV (heuristic)
 tip_I = np.array(arm.data.bones["DEF_dp_I"].tail_local)
 target = np.array(bpy.data.objects["JC_PIP_IV"].matrix_world.translation)
 def opp_sign(bone):
@@ -179,7 +179,7 @@ opp = {"CTRL_cmc1_fe": (pose_val("CTRL_cmc1_fe", "X", delta=opp_sign("CTRL_cmc1_
 act, bones = make_action("ACT_opp", {0: {}, 10: opp})
 add_action_con(act, bones, "ACT_opp", "v", '["thumb_opp"]')
 
-# --- 7. Zapesti: ruzny pomer pro flexi/extenzi a radialni/ulnarni dukci ---
+# --- 7. Wrist: separate ratios for flexion/extension and radial/ulnar deviation ---
 rom = cw.constraints["ROM"]
 sx, sz = cw["X_sign"], cw["Z_sign"]
 cx = f"max({rom.min_x:.6f},min({rom.max_x:.6f},x))"
@@ -200,7 +200,7 @@ driver_on(arm.pose.bones["DEF_carpus_dist"], "rotation_euler", f"{cx}-({prox_x})
 driver_on(arm.pose.bones["DEF_carpus_prox"], "rotation_euler", prox_z, vz, 2)
 driver_on(arm.pose.bones["DEF_carpus_dist"], "rotation_euler", f"{cz}-({prox_z})", vz, 2)
 
-# --- 8. Panel "Hand Rig" (textovy blok, registruje se pri otevreni souboru) ---
+# --- 8. "Hand Rig" panel (text block, registered when the file is opened) ---
 UI = r'''
 import bpy
 RIG = "HandRig"
@@ -219,8 +219,8 @@ def _to_pose(context, arm):
         bpy.ops.object.mode_set(mode='POSE')
 
 class HANDRIG_OT_select_tip(bpy.types.Operator):
-    bl_idname = "handrig.select_tip"; bl_label = "Vybrat cil"
-    bl_description = "Vybere IK cil prstu a zapne IK"; bl_options = {'REGISTER', 'UNDO'}
+    bl_idname = "handrig.select_tip"; bl_label = "Select target"
+    bl_description = "Selects the finger's IK target and switches to IK"; bl_options = {'REGISTER', 'UNDO'}
     finger: bpy.props.StringProperty()
     def execute(self, context):
         arm = _arm(); _to_pose(context, arm)
@@ -233,8 +233,8 @@ class HANDRIG_OT_select_tip(bpy.types.Operator):
         return {'FINISHED'}
 
 class HANDRIG_OT_set_ik(bpy.types.Operator):
-    bl_idname = "handrig.set_ik"; bl_label = "Nastavit FK/IK"
-    bl_description = "Nastavi FK/IK u vsech prstu"; bl_options = {'REGISTER', 'UNDO'}
+    bl_idname = "handrig.set_ik"; bl_label = "Set FK/IK"
+    bl_description = "Sets FK/IK for all fingers"; bl_options = {'REGISTER', 'UNDO'}
     value: bpy.props.FloatProperty()
     def execute(self, context):
         arm = _arm()
@@ -244,8 +244,8 @@ class HANDRIG_OT_set_ik(bpy.types.Operator):
         return {'FINISHED'}
 
 class HANDRIG_OT_reset(bpy.types.Operator):
-    bl_idname = "handrig.reset"; bl_label = "Vychozi poza"
-    bl_description = "Vynuluje ovladace, posuvniky a vrati IK cile"; bl_options = {'REGISTER', 'UNDO'}
+    bl_idname = "handrig.reset"; bl_label = "Default pose"
+    bl_description = "Resets controls, sliders and IK targets"; bl_options = {'REGISTER', 'UNDO'}
     def execute(self, context):
         arm = _arm()
         for pb in arm.pose.bones:
@@ -264,33 +264,33 @@ class HANDRIG_PT_main(bpy.types.Panel):
         return _arm() is not None
     def draw(self, context):
         arm = _arm(); L = self.layout
-        box = L.box(); box.label(text="Pozice prstu (FK)", icon='HAND')
-        box.prop(arm, '["fist"]', text="Sevreni pesti", slider=True)
-        box.prop(arm, '["spread"]', text="Roztazeni prstu", slider=True)
-        box.prop(arm, '["thumb_opp"]', text="Opozice palce", slider=True)
+        box = L.box(); box.label(text="Finger poses (FK)", icon='HAND')
+        box.prop(arm, '["fist"]', text="Fist", slider=True)
+        box.prop(arm, '["spread"]', text="Finger spread", slider=True)
+        box.prop(arm, '["thumb_opp"]', text="Thumb opposition", slider=True)
 
-        box = L.box(); box.label(text="Vazba DIP-PIP", icon='LINKED')
-        box.prop(arm, '["dip_couple"]', text="Zapnuto", slider=True)
+        box = L.box(); box.label(text="DIP-PIP coupling", icon='LINKED')
+        box.prop(arm, '["dip_couple"]', text="Enabled", slider=True)
         row = box.row(align=True)
         for f in FINGERS[1:]:
             row.prop(arm.pose.bones[f"CTRL_dp_{f}"], '["dip_ratio"]', text=f)
 
         box = L.box(); box.label(text="FK / IK", icon='CON_KINEMATIC')
         row = box.row(align=True)
-        row.operator("handrig.set_ik", text="Vse FK").value = 0.0
-        row.operator("handrig.set_ik", text="Vse IK").value = 1.0
+        row.operator("handrig.set_ik", text="All FK").value = 0.0
+        row.operator("handrig.set_ik", text="All IK").value = 1.0
         for f in FINGERS:
             row = box.row(align=True)
-            row.prop(arm.pose.bones[f"CTRL_ik_tip_{f}"], '["ik_fk"]', text=f"Prst {f}", slider=True)
+            row.prop(arm.pose.bones[f"CTRL_ik_tip_{f}"], '["ik_fk"]', text=f"Finger {f}", slider=True)
             row.operator("handrig.select_tip", text="", icon='RESTRICT_SELECT_OFF').finger = f
 
-        box = L.box(); box.label(text="Zapesti (podil radiokarpalni)", icon='BONE_DATA')
+        box = L.box(); box.label(text="Wrist (radiocarpal share)", icon='BONE_DATA')
         cw = arm.pose.bones["CTRL_wrist"]
         col = box.column(align=True)
-        col.prop(cw, '["rc_flex"]', text="Flexe", slider=True)
-        col.prop(cw, '["rc_ext"]', text="Extenze", slider=True)
-        col.prop(cw, '["rc_rad"]', text="Radialni dukce", slider=True)
-        col.prop(cw, '["rc_uln"]', text="Ulnarni dukce", slider=True)
+        col.prop(cw, '["rc_flex"]', text="Flexion", slider=True)
+        col.prop(cw, '["rc_ext"]', text="Extension", slider=True)
+        col.prop(cw, '["rc_rad"]', text="Radial deviation", slider=True)
+        col.prop(cw, '["rc_uln"]', text="Ulnar deviation", slider=True)
 
         L.operator("handrig.reset", icon='LOOP_BACK')
 
@@ -313,7 +313,7 @@ txt.clear(); txt.write(UI); txt.use_module = True
 exec(compile(UI, "handrig_ui.py", "exec"), {"__name__": "handrig_ui"})
 
 arm.update_tag(); bpy.context.view_layer.update()
-print("\nFaze 3c hotova.")
-print(f"  DIP/PIP pomery: {DIP_RATIO}")
-print(f"  zapesti (radiokarpalni podil): {WRIST}")
-print("  Panel: 3D viewport -> N -> zalozka 'Hand Rig'")
+print("\nPhase 3c done.")
+print(f"  DIP/PIP ratios: {DIP_RATIO}")
+print(f"  wrist (radiocarpal share): {WRIST}")
+print("  Panel: 3D viewport -> N -> tab 'Hand Rig'")

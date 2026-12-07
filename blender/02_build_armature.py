@@ -1,34 +1,34 @@
 # =============================================================================
-# 02_build_armature.py — Faze 2: armatura z Empties JC_* + tuhe navazani meshu
+# 02_build_armature.py — Phase 2: armature from Empties JC_* + rigid mesh binding
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : Empties JC_* (faze 01), meshe kosti v metrech (faze 00)
-# Vystup    : armatura "HandRig" (kolekce kosti DEF / MCH / CTRL), CTRL_wrist
-#             s drivery (pronace/supinace, rozdeleni pohybu zapesti mezi rady
-#             karpu), Armature modifier + vertex group DEF_* (vaha 1) na meshich
-# Opakovani : ano – smaze a znovu postavi "HandRig"
-#             !! po spusteni je nutne znovu spustit 03a, 03b (viz 99_run_rig.py)
-# Konvence  : lokalni X kosti = presne nafitovana osa kloubu (u kloubu),
-#             Y = smer k dalsimu kloubu ortogonalizovany k X; u radia je presna
-#             osa Y (osa pronace/supinace CAPITULUM -> ULNAR_HEAD).
-#             Poradi Eulerovych uhlu 'YZX' = vnitrni sekvence flexe (X) ->
-#             dukce (Z) -> axialni rotace (Y), konvence ISB.
-#             Rest pose = poloha ve skenu.
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : Empties JC_* (phase 01), bone meshes in metres (phase 00)
+# Output    : armature "HandRig" (bone collections DEF / MCH / CTRL), CTRL_wrist
+#             with drivers (pronation/supination, wrist motion split between the carpal
+#             rows), Armature modifier + vertex group DEF_* (weight 1) on the meshes
+# Re-run    : yes – deletes and rebuilds "HandRig"
+#             !! afterwards 03a, 03b, 03c must be re-run (see 99_run_rig.py)
+# Convention: bone local X = exactly the fitted joint axis (for joints),
+#             Y = direction to the next joint orthogonalised to X; for the radius the exact
+#             axis is Y (pronation/supination axis CAPITULUM -> ULNAR_HEAD).
+#             Euler order 'YZX' = intrinsic sequence flexion (X) ->
+#             deviation (Z) -> axial rotation (Y), ISB convention.
+#             Rest pose = scanned position.
 # =============================================================================
 import bpy
 import numpy as np
 from mathutils import Vector
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
 FINGERS = ["II", "III", "IV", "V"]
-RC_FLEX = 0.5   # podil flexe/extenze v radiokarpalnim kloubu (zbytek mediokarpalni)
-RC_DEV  = 0.5   # podil radialni/ulnarni dukce v radiokarpalnim kloubu
+RC_FLEX = 0.5   # radiocarpal share of flexion/extension (remainder midcarpal)
+RC_DEV  = 0.5   # radiocarpal share of radial/ulnar deviation
 
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 2. Pomocne funkce ---
+# --- 2. Helper functions ---
 def C(j):
     return np.array(bpy.data.objects[f"JC_{j}"].matrix_world.translation, float)
 
@@ -46,7 +46,7 @@ def unit(v):
     return v / np.linalg.norm(v)
 
 def long_extreme(name, toward):
-    """Konec kosti podel dlouhe osy (PCA) ODVRACENY od bodu 'toward'."""
+    """End of the bone along its long axis (PCA) FACING AWAY from point 'toward'."""
     P = pts(name); c = P.mean(0)
     _, V = np.linalg.eigh(np.cov((P - c).T)); L = V[:, 2]
     if (toward - c) @ L < 0:
@@ -67,22 +67,22 @@ def closest_feet(p, a, q, b):
 def ang(a, b):
     return np.degrees(np.arccos(min(1.0, abs(unit(a) @ unit(b)))))
 
-# --- 3. Anatomicke body ---
+# --- 3. Anatomical points ---
 cap, tro, uh = C("CAPITULUM"), C("TROCHLEA"), C("ULNAR_HEAD")
 elbow = 0.5 * (cap + tro)
-elbow_ax = unit(cap - tro)                        # X lokte: smer lateralne
-radial = unit(C("MCP_II") - C("MCP_V"))           # radialni smer ruky
+elbow_ax = unit(cap - tro)                        # elbow X: lateral direction
+radial = unit(C("MCP_II") - C("MCP_V"))           # radial direction of the hand
 def sgn(a):
     return a if a @ radial >= 0 else -a
 
 capit = C("CAPITATE_HEAD")
-rad_dist = long_extreme("Radius", elbow)          # distalni konec radia
+rad_dist = long_extreme("Radius", elbow)          # distal end of the radius
 fe_c, fe_a = C("CMC_I_FE"), sgn(A("CMC_I_FE"))
 aa_c, aa_a = C("CMC_I_AA"), sgn(A("CMC_I_AA"))
 p_fe, p_aa = closest_feet(fe_c, fe_a, aa_c, aa_a)
 
-# --- 4. Definice kosti ---
-# (jmeno, head, X, Y, delka, rodic, volne XYZ, presna osa 'X'/'Y', kolekce, deform)
+# --- 4. Bone definitions ---
+# (name, head, X, Y, length, parent, free XYZ, exact axis 'X'/'Y', collection, deform)
 B = []
 def add(*args):
     B.append(args)
@@ -126,7 +126,7 @@ add("DEF_pp_I", mcp1, ipa, ip1 - mcp1, np.linalg.norm(ip1 - mcp1),
 add("DEF_dp_I", ip1, ipa, t1 - ip1, np.linalg.norm(t1 - ip1),
     "DEF_pp_I", (1, 0, 0), 'X', "DEF", True)
 
-# --- 5. Vytvoreni armatury ---
+# --- 5. Create the armature ---
 old = bpy.data.objects.get(RIG)
 if old:
     data = old.data
@@ -146,7 +146,7 @@ bpy.context.view_layer.objects.active = arm; arm.select_set(True)
 bpy.ops.object.mode_set(mode='EDIT')
 eb = arm_data.edit_bones
 
-print("\n=== Kosti ===")
+print("\n=== Bones ===")
 for name, head, xax, ydir, length, parent, free, prim, coll, deform in B:
     if prim == 'X':
         x = unit(xax); y = unit(ydir - (ydir @ x) * x)
@@ -162,12 +162,12 @@ for name, head, xax, ydir, length, parent, free, prim, coll, deform in B:
     colls[coll].assign(b)
     ref = xax if prim == 'X' else ydir
     got = np.array(b.x_axis) if prim == 'X' else np.array(b.y_axis)
-    print(f"  {name:16s} delka={max(length,0.005)*1000:6.1f} mm  "
-          f"odchylka presne osy ({prim})={ang(got, ref):4.1f} deg")
+    print(f"  {name:16s} length={max(length,0.005)*1000:6.1f} mm  "
+          f"exact-axis deviation ({prim})={ang(got, ref):4.1f} deg")
 
 bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 6. Pose nastaveni ---
+# --- 6. Pose settings ---
 for name, *_rest in B:
     free = _rest[5]
     pb = arm.pose.bones[name]
@@ -177,7 +177,7 @@ for name, *_rest in B:
     pb.lock_rotation = tuple(not bool(v) for v in free)
 arm_data.bones["CTRL_wrist"].color.palette = 'THEME01'
 
-# --- 7. Drivery zapesti a predlokti ---
+# --- 7. Wrist and forearm drivers ---
 ctrl = arm.pose.bones["CTRL_wrist"]
 ctrl["rc_flex"] = RC_FLEX; ctrl["rc_dev"] = RC_DEV
 for k in ("rc_flex", "rc_dev"):
@@ -200,7 +200,7 @@ drive("DEF_carpus_dist", 0, "(1-r)*x", {"x": f"{P}.rotation_euler[0]", "r": f'{P
 drive("DEF_carpus_prox", 2, "r*z",     {"z": f"{P}.rotation_euler[2]", "r": f'{P}["rc_dev"]'})
 drive("DEF_carpus_dist", 2, "(1-r)*z", {"z": f"{P}.rotation_euler[2]", "r": f'{P}["rc_dev"]'})
 
-# --- 8. Navazani meshu ---
+# --- 8. Mesh binding ---
 MAP = {"DEF_humerus": ["Humerus"], "DEF_ulna": ["Ulna"], "DEF_radius": ["Radius"],
        "DEF_carpus_prox": ["Scaphoid", "Lunatum", "Triquetrum", "Pisiform"],
        "DEF_carpus_dist": ["Trapezium", "Trapezoideum", "Capitatum", "Hamatum"],
@@ -231,5 +231,5 @@ for bone, meshes in MAP.items():
 
 unbound = [o.name for o in bpy.context.scene.objects
            if o.type == 'MESH' and o.name not in bound and not o.name.startswith("WGT_")]
-print(f"\nNavazano meshu: {len(bound)}" + (f"  | NENAVAZANO: {unbound}" if unbound else ""))
-print("Faze 2 hotova.")
+print(f"\nMeshes bound: {len(bound)}" + (f"  | NOT BOUND: {unbound}" if unbound else ""))
+print("Phase 2 done.")

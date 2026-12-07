@@ -1,21 +1,21 @@
 # =============================================================================
-# 00b_remove_fragments.py — Faze 0b: odstraneni fragmentu ze segmentace
+# 00b_remove_fragments.py — Phase 0b: removal of segmentation fragments
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : meshe po 00a; TARGETS = meshe, u nichz 00a nahlasil vice casti
-# Vystup    : u kazdeho meshe z TARGETS zustane jen nejvetsi souvisla cast
-# Opakovani : neskodi (podruhe uz nic neodstrani)
-# Puvodni vysledek: Humerus -112 vrcholu (5 fragmentu), Phal_V_Prox -40 vrcholu
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : meshes after 00a; TARGETS = meshes for which 00a reported several parts
+# Output    : only the largest connected part of each TARGETS mesh is kept
+# Re-run    : harmless (a second run removes nothing)
+# Original result: Humerus -112 vertices (5 fragments), Phal_V_Prox -40 vertices
 # =============================================================================
 import bpy, bmesh
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 TARGETS = ["Humerus", "Phal_V_Prox"]
 
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 2. Odstraneni vsech casti krome nejvetsi ---
+# --- 2. Remove all parts except the largest ---
 for name in TARGETS:
     o = bpy.data.objects[name]
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
@@ -36,7 +36,7 @@ for name in TARGETS:
     bmesh.ops.delete(bm, geom=junk, context='VERTS')
     bm.to_mesh(o.data); bm.free(); o.data.update()
 
-# --- 3. Kontrola (prepocet bounding boxu) ---
+# --- 3. Check (bounding box recomputed) ---
 bpy.context.view_layer.update()
 for name in TARGETS:
     o = bpy.data.objects[name]

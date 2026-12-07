@@ -1,31 +1,31 @@
 # =============================================================================
-# 03b_ik.py — Faze 3b: IK prstu a palce, prepinac FK/IK
+# 03b_ik.py — Phase 3b: finger and thumb IK, FK/IK switch
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : HandRig (02), CTRL kosti a ROM limity (03a)
-# Vystup    : MCH_ik_* retezce (IK Limits z ROM), cile CTRL_ik_tip_* (WGT_sphere)
-#             s vlastnosti ik_fk (0 = FK, 1 = IK), constrainty IK a COPY_IK
-#             (influence rizena driverem z ik_fk)
-# Opakovani : ano – smaze a znovu vytvori sve prvky
-# Zavisi na : 02_build_armature.py, 03a_controls_rom.py
-# Pozn.     : vazba DIP ~ 2/3 PIP v IK neni presna (Copy Rotation po IK by
-#             posunul konecek z cile) -> DIP ma vyssi IK stiffness. Palec bez
-#             pole targetu (konflikt s jednoosymi kostmi CMC FE/AA).
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : HandRig (02), CTRL bones and ROM limits (03a)
+# Output    : MCH_ik_* chains (IK limits from ROM), targets CTRL_ik_tip_* (WGT_sphere)
+#             with property ik_fk (0 = FK, 1 = IK), constraints IK and COPY_IK
+#             (influence driven by ik_fk)
+# Re-run    : yes – deletes and recreates its own elements
+# Depends on: 02_build_armature.py, 03a_controls_rom.py
+# Notes     : DIP–PIP coupling is not exact in IK (a Copy Rotation after IK would
+#             move the fingertip off the target) -> DIP has higher IK stiffness. Thumb has no
+#             pole target (conflicts with the single-axis CMC FE/AA bones).
 # =============================================================================
 import bpy, bmesh, math
 from mathutils import Matrix
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
 FINGERS = ["II", "III", "IV", "V"]
-TIP_LEN = 0.008      # delka kosti cile [m]
-TIP_R   = 0.004      # polomer kulicky cile [m]
+TIP_LEN = 0.008      # target bone length [m]
+TIP_R   = 0.004      # target sphere radius [m]
 
 arm = bpy.data.objects[RIG]
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-# (klic, [(DEF, MCH_ik, CTRL_fk, rodic MCH, IK stiffness)], cil)
+# (key, [(DEF, MCH_ik, CTRL_fk, MCH parent, IK stiffness)], target)
 CHAINS = []
 for f in FINGERS:
     CHAINS.append((f, [(f"DEF_pp_{f}", f"MCH_ik_pp_{f}", f"CTRL_pp_{f}", f"DEF_mc_{f}", 0.0),
@@ -38,7 +38,7 @@ CHAINS.append(("I", [("DEF_cmc1_fe", "MCH_ik_cmc1_fe", "CTRL_cmc1_fe", "DEF_carp
                      ("DEF_dp_I", "MCH_ik_dp_I", "CTRL_dp_I", "MCH_ik_pp_I", 0.3)],
                "CTRL_ik_tip_I"))
 
-# --- 2. Uklid predchoziho behu ---
+# --- 2. Cleanup of the previous run ---
 if arm.animation_data:
     for fc in list(arm.animation_data.drivers):
         if "COPY_IK" in fc.data_path:
@@ -56,7 +56,7 @@ eb = arm.data.edit_bones
 for n in [b.name for b in eb if b.name.startswith(("MCH_ik_", "CTRL_ik_tip_"))]:
     eb.remove(eb[n])
 
-# --- 3. Kosti IK retezcu a cilu ---
+# --- 3. IK chain and target bones ---
 mch_coll = arm.data.collections["MCH"]; ctrl_coll = arm.data.collections["CTRL"]
 for key, links, tip in CHAINS:
     for d, m, c, par, st in links:
@@ -73,7 +73,7 @@ for key, links, tip in CHAINS:
     ctrl_coll.assign(t)
 bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 4. Widget kulicky ---
+# --- 4. Sphere widget ---
 def wgt_sphere():
     ob = bpy.data.objects.get("WGT_sphere")
     if ob:
@@ -91,9 +91,9 @@ def wgt_sphere():
     return ob
 sphere = wgt_sphere()
 
-# --- 5. IK nastaveni ---
+# --- 5. IK settings ---
 arm.pose.ik_solver = 'LEGACY'
-print("\n=== IK retezce ===")
+print("\n=== IK chains ===")
 for key, links, tip in CHAINS:
     for d, m, c, par, st in links:
         pm = arm.pose.bones[m]; pc = arm.pose.bones[c]
@@ -135,6 +135,6 @@ for key, links, tip in CHAINS:
         var = drv.variables.new(); var.name = "ik"; var.type = 'SINGLE_PROP'
         var.targets[0].id_type = 'OBJECT'; var.targets[0].id = arm
         var.targets[0].data_path = f'pose.bones["{tip}"]["ik_fk"]'
-    print(f"  {tip:15s} retezec={len(links)}  kosti: {', '.join(l[1] for l in links)}")
+    print(f"  {tip:15s} chain={len(links)}  bones: {', '.join(l[1] for l in links)}")
 
-print("\nFaze 3b hotova.")
+print("\nPhase 3b done.")

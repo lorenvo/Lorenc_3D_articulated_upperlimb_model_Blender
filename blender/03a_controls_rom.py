@@ -1,53 +1,53 @@
 # =============================================================================
-# 03a_controls_rom.py — Faze 3a: ovladaci kosti (kruzky) + limity ROM
+# 03a_controls_rom.py — Phase 3a: control bones (rings) + ROM limits
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : HandRig (02), Empties JC_*, sezamske kosti (urceni palmarniho smeru)
-# Vystup    : CTRL_* kosti s kruzky (WGT_ring), Limit Rotation "ROM" na CTRL,
-#             Copy Rotation "COPY_CTRL" na DEF, orez driveru zapesti na limity,
-#             vlastnosti <osa>_sign, <osa>_scan_deg, <osa>_rom_deg na CTRL
-# Opakovani : ano – vynuluje pozu, smaze a znovu vytvori sve prvky
-# Zavisi na : 02_build_armature.py
-# Metoda    : anatomicky uhel ve skenu = uhel mezi sousednimi segmenty kolem osy
-#             kloubu; limity pozy = ROM posunute o tento uhel. Smer flexe ze
-#             sezamskych kosti (palmarne od MCP) -> plati pro pravou i levou ruku.
-# Zdroje ROM: AAOS (prsty, zapesti, loket, predlokti);
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : HandRig (02), Empties JC_*, sesamoid bones (palmar direction)
+# Output    : CTRL_* bones with rings (WGT_ring), Limit Rotation "ROM" on CTRL,
+#             Copy Rotation "COPY_CTRL" on DEF, wrist drivers clamped to limits,
+#             properties <axis>_sign, <axis>_scan_deg, <axis>_rom_deg on CTRL
+# Re-run    : yes – resets the pose, deletes and recreates its own elements
+# Depends on: 02_build_armature.py
+# Method    : anatomical angle in the scan = angle between adjacent segments about the joint
+#             axis; pose limits = ROM shifted by this angle. Flexion direction from the
+#             sesamoid bones (palmar to the MCP) -> valid for right and left hands.
+# ROM sources: AAOS (fingers, wrist, elbow, forearm);
 #             El-Shennawy et al., J Hand Surg 2001;26A:1030–1035 (CMC IV, V);
 #             Cooney et al., J Bone Joint Surg 1981 (CMC I: F/E 53, A/A 42 deg)
-# Omezeni   : PS_SCAN_DEG (poloha predlokti ve skenu) nelze z kosti urcit -> 0;
-#             CMC I symetricky kolem polohy ve skenu.
-# Puvodni vysledky: loket ve skenu 32.1 deg flexe, MCP 6–9, PIP 34–41, DIP 1–13 deg
+# Limits    : PS_SCAN_DEG (forearm position in the scan) cannot be derived from bones -> 0;
+#             CMC I symmetric around the scanned position.
+# Original results: elbow in the scan 32.1 deg flexion, MCP 6–9, PIP 34–41, DIP 1–13 deg
 # =============================================================================
 import bpy, bmesh, math
 import numpy as np
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
 FINGERS = ["II", "III", "IV", "V"]
-PS_SCAN_DEG = 0.0   # anatomicka pronace(+)/supinace(-) predlokti ve skenu; 0 = neutralni
+PS_SCAN_DEG = 0.0   # anatomical forearm pronation(+)/supination(-) in the scan; 0 = neutral
 
-# Anatomicke ROM [deg] (min, max); kladne = flexe / ulnarni dukce / pronace
+# Anatomical ROM [deg] (min, max); positive = flexion / ulnar deviation / pronation
 ROM = {
     "elbow_flex": (0, 150),        # AAOS
-    "ps":         (-80, 80),       # AAOS: supinace 80, pronace 80
-    "wrist_flex": (-70, 80),       # AAOS: extenze 70, flexe 80
-    "wrist_dev":  (-20, 30),       # AAOS: radialni 20, ulnarni 30
+    "ps":         (-80, 80),       # AAOS: supination 80, pronation 80
+    "wrist_flex": (-70, 80),       # AAOS: extension 70, flexion 80
+    "wrist_dev":  (-20, 30),       # AAOS: radial 20, ulnar 30
     "mcp_flex":   (-45, 90),       # AAOS
-    "mcp_dev":    (-20, 20),       # MCP abdukce/addukce
+    "mcp_dev":    (-20, 20),       # MCP abduction/adduction
     "pip_flex":   (0, 100),        # AAOS
     "dip_flex":   (0, 90),         # AAOS
     "cmc4_flex":  (0, 20),         # El-Shennawy et al. 2001
     "cmc5_flex":  (0, 27),         # El-Shennawy et al. 2001
-    "cmc1_fe":    (-26.5, 26.5),   # Cooney et al. 1981 (celkem 53), kolem polohy ve skenu
-    "cmc1_aa":    (-21, 21),       # Cooney et al. 1981 (celkem 42), kolem polohy ve skenu
+    "cmc1_fe":    (-26.5, 26.5),   # Cooney et al. 1981 (total 53), around the scanned position
+    "cmc1_aa":    (-21, 21),       # Cooney et al. 1981 (total 42), around the scanned position
     "mcp1_flex":  (0, 50),         # AAOS
     "mcp1_dev":   (-5, 5),
     "ip1_flex":   (-20, 80),       # AAOS
 }
 
-# typ: flex (smer z palmarni strany prstu), flex1 (palec), dev (+ = ulnarne),
-#      elbow (smer podle flexe ve skenu), ps (+ = pronace), rel (kolem polohy ve skenu)
-# (ctrl, def kost nebo None, rodic, polomer kruzku [mm], {osa: (typ, ROM klic, referencni kost)})
+# type: flex (direction from the palmar side of the finger), flex1 (thumb), dev (+ = ulnar),
+#      elbow (direction from flexion in the scan), ps (+ = pronation), rel (around the scanned position)
+# (ctrl, def bone or None, parent, ring radius [mm], {axis: (type, ROM key, reference bone)})
 S = [("CTRL_elbow", "DEF_ulna", "DEF_humerus", 25, {"X": ("elbow", "elbow_flex", "DEF_humerus")}),
      ("CTRL_wrist", None, None, 30, {"X": ("flex", "wrist_flex", "DEF_radius"),
                                      "Z": ("dev", "wrist_dev", "DEF_radius"),
@@ -66,7 +66,7 @@ S += [("CTRL_cmc1_fe", "DEF_cmc1_fe", "DEF_carpus_dist", 12, {"X": ("rel", "cmc1
        {"X": ("flex1", "mcp1_flex", "DEF_mc_I"), "Z": ("rel", "mcp1_dev", None)}),
       ("CTRL_dp_I", "DEF_dp_I", "DEF_pp_I", 9, {"X": ("flex1", "ip1_flex", "DEF_pp_I")})]
 
-# --- 2. Priprava (vynulovani pozy, uklid predchoziho behu) ---
+# --- 2. Preparation (pose reset, cleanup of the previous run) ---
 arm = bpy.data.objects[RIG]
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -93,7 +93,7 @@ for ctrl, dname, parent, *_ in S:
     ctrl_coll.assign(b)
 bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 3. Geometrie ---
+# --- 3. Geometry ---
 def unit(v):
     return v / np.linalg.norm(v)
 
@@ -119,7 +119,7 @@ palm = unit(unit(centroid("Sesamoid_MC_II") - jc("MCP_II")) +
 palm1 = unit(0.5 * (centroid("Sesamoid_MC_I_Lat") + centroid("Sesamoid_MC_I_Med")) - jc("MCP_I"))
 radial = unit(jc("MCP_II") - jc("MCP_V"))
 
-# --- 4. Widget kruzku ---
+# --- 4. Ring widget ---
 def wgt_ring():
     ob = bpy.data.objects.get("WGT_ring")
     if ob:
@@ -135,9 +135,9 @@ def wgt_ring():
     return ob
 wgt = wgt_ring()
 
-# --- 5. Limity + navazani DEF na CTRL ---
+# --- 5. Limits + DEF driven by CTRL ---
 LIM = {}
-print(f"\n{'ovladac':14s} osa  typ    zn.  sken_anat   ROM_anat        limit_pozy")
+print(f"\n{'control':14s} axis type   sgn  scan_anat   ROM_anat        pose_limit")
 for ctrl, dname, parent, ring, axes in S:
     pb = arm.pose.bones[ctrl]
     x, y, z = R(ctrl); frame = {"X": x, "Y": y, "Z": z}
@@ -173,7 +173,7 @@ for ctrl, dname, parent, ring, axes in S:
         tmin, tmax = (lo - raw, hi - raw) if s > 0 else (-hi - raw, -lo - raw)
         warn = ""
         if tmin > 0 or tmax < 0:
-            warn = "  !! sken mimo ROM, rozsireno o 0"
+            warn = "  !! scan outside ROM, widened to include 0"
             tmin, tmax = min(tmin, 0.0), max(tmax, 0.0)
         setattr(con, f"min_{a.lower()}", math.radians(tmin))
         setattr(con, f"max_{a.lower()}", math.radians(tmax))
@@ -199,7 +199,7 @@ for ctrl, dname, parent, ring, axes in S:
         c.target_space = 'LOCAL'; c.owner_space = 'LOCAL'; c.mix_mode = 'REPLACE'
         dpb.lock_rotation = (True, True, True)
 
-# --- 6. Orez driveru zapesti na limity ---
+# --- 6. Clamp wrist drivers to limits ---
 def clamp(var, key):
     mn, mx = LIM[key]
     return f"max({mn:.6f},min({mx:.6f},{var}))"
@@ -214,9 +214,9 @@ for fc in arm.animation_data.drivers:
     if key in EXPR:
         fc.driver.expression = EXPR[key]
 
-# --- 7. Viditelnost ---
+# --- 7. Visibility ---
 arm.data.collections["DEF"].is_visible = False
 arm.data.collections["MCH"].is_visible = False
 arm.data.collections["CTRL"].is_visible = True
 arm.data.show_axes = False
-print("\nFaze 3a hotova.")
+print("\nPhase 3a done.")

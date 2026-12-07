@@ -1,41 +1,41 @@
 # =============================================================================
-# 04b_collisions_stop.py — Faze 4b: zastaveni pohybu pri kolizi kosti
+# 04b_collisions_stop.py — Phase 4b: stopping motion on bone collision
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : proxy COLPROXY_* a vlastnosti col_enable / col_margin_mm (04a)
-# Vystup    : - vlastnost col_stop na HandRig (prepinac v panelu)
-#             - novy obsah textoveho bloku "handrig_collisions.py" (nahrazuje
-#               verzi z 04a: detekce + zastaveni + panel s prepinacem)
-# Opakovani : ano
-# Zavisi na : 04a (proxy). Po opakovanem spusteni 04a spustit znovu i 04b.
-# Metoda    : handler pri zmene pozy oznaci "ke kontrole"; casovac (mimo
-#             vyhodnocovani depsgraphu) spocita kolize. Pokud se nektera dvojice
-#             priblizi pod bezpecnou vzdalenost vic nez v posledni platne poze,
-#             vstupy rigu (rotace a posuny CTRL kosti, posuvniky, FK/IK) se
-#             bisekci vrati mezi posledni platnou a novou pozu -> poza tesne pred
-#             kontaktem. Kolize, ktere uz v platne poze byly, se nesmi zhorsit.
-# Omezeni   : behem tazeni (G/R) Blender hodnoty pri kazdem pohybu mysi prepise,
-#             proto se oprava provede po uvolneni (kosti se obarvi uz behem tazeni).
-#             Opravy se neukladaji do historie Undo.
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : proxies COLPROXY_* and properties col_enable / col_margin_mm (04a)
+# Output    : - property col_stop on HandRig (toggle in the panel)
+#             - new content of the text block "handrig_collisions.py" (replaces
+#               the 04a version: detection + stopping + panel with toggle)
+# Re-run    : yes
+# Depends on: 04a (proxies). After re-running 04a, re-run 04b as well.
+# Method    : on a pose change a handler marks "to check"; a timer (outside
+#             depsgraph evaluation) computes collisions. If a pair gets closer
+#             than the safety distance (and closer than in the last valid pose), the
+#             rig inputs (CTRL rotations and translations, sliders, FK/IK) are
+#             bisected between the last valid and the new pose -> pose just before
+#             contact. Collisions present in the valid pose must not get worse.
+# Limits    : during dragging (G/R) Blender overwrites the values on every mouse move,
+#             so the correction is applied on release (bones are coloured while dragging).
+#             Corrections are not stored in the Undo history.
 # =============================================================================
 import bpy
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
 STOP_DEFAULT = True
 
 arm = bpy.data.objects[RIG]
 if not any(me.name.startswith("COLPROXY_") for me in bpy.data.meshes):
-    raise RuntimeError("Chybi proxy COLPROXY_* – nejdriv spust 04a_collisions_detect.py")
+    raise RuntimeError("Missing proxies COLPROXY_* – run 04a_collisions_detect.py first")
 
-# --- 2. Vlastnosti ---
+# --- 2. Properties ---
 arm["col_stop"] = STOP_DEFAULT
 if "col_enable" not in arm:
     arm["col_enable"] = True
 if "col_margin_mm" not in arm:
     arm["col_margin_mm"] = 2.0
 
-# --- 3. Modul kolizi (detekce + zastaveni) ---
+# --- 3. Collision module (detection + stopping) ---
 MOD = r'''
 import bpy
 import numpy as np
@@ -50,7 +50,7 @@ _C = {"proxies": None, "pairs": None, "last": None, "busy": False, "pending": Tr
       "result": [], "sweep": [], "colored": False, "valid": None, "valid_map": {},
       "ctrl": None, "last_modal": None}
 
-# ---------- geometrie a kontrola ----------
+# ---------- geometry and check ----------
 def _load():
     prox = {}
     for me in bpy.data.meshes:
@@ -136,7 +136,7 @@ def _pose_key(arm):
     bones = sorted({v["bone"] for v in _C["proxies"].values()})
     return np.round(np.array([np.array(arm.pose.bones[b].matrix) for b in bones]), 6).tobytes()
 
-# ---------- vstupy rigu (pro navrat pozy) ----------
+# ---------- rig inputs (for restoring the pose) ----------
 def _names(arm):
     if _C["ctrl"] is None:
         _C["ctrl"] = [pb.name for pb in arm.pose.bones if pb.name.startswith("CTRL_")]
@@ -192,7 +192,7 @@ def _modal_running():
                 return True
     return False
 
-# ---------- handler + casovac ----------
+# ---------- handler + timer ----------
 @persistent
 def _handrig_col_handler(scene, depsgraph):
     if _C["busy"]:
@@ -235,7 +235,7 @@ def _step():
     try:
         res = check(arm, margin)
         if stop and _C["valid"] is not None and not _ok(res, margin):
-            if modal:                        # oprava az po uvolneni tazeni
+            if modal:                        # correct only after the drag is released
                 _C["result"] = res; _colors(res); _C["last_modal"] = key
                 return
             res = _bisect(arm, margin)
@@ -251,24 +251,24 @@ def _handrig_col_tick():
     try:
         _step()
     except Exception as e:
-        print("HandRig kolize – chyba:", e)
+        print("HandRig collisions – error:", e)
         _C["busy"] = False
     return 0.05
 
-# ---------- operatory ----------
+# ---------- operators ----------
 class HANDRIG_OT_col_sweep(bpy.types.Operator):
-    bl_idname = "handrig.col_sweep"; bl_label = "Zkontrolovat rozsah"
-    bl_description = "Projde posuvniky pest / roztazeni / opozice (FK) a najde kolize"
+    bl_idname = "handrig.col_sweep"; bl_label = "Check range"
+    bl_description = "Sweeps the fist / spread / opposition sliders (FK) and reports collisions"
     def execute(self, context):
         arm = bpy.data.objects.get(RIG)
         _load()
         margin = arm.get("col_margin_mm", 2.0) / 1000.0
         saved = _snap(arm)
         tips = [pb for pb in arm.pose.bones if pb.name.startswith("CTRL_ik_tip_")]
-        tests = [("pest", {"fist": i / 10}) for i in range(11)]
-        tests += [("roztazeni", {"spread": -1 + i / 10}) for i in range(21)]
-        tests += [("opozice", {"thumb_opp": i / 10}) for i in range(11)]
-        tests += [("pest+opozice", {"fist": i / 10, "thumb_opp": i / 10}) for i in range(11)]
+        tests = [("fist", {"fist": i / 10}) for i in range(11)]
+        tests += [("spread", {"spread": -1 + i / 10}) for i in range(21)]
+        tests += [("opposition", {"thumb_opp": i / 10}) for i in range(11)]
+        tests += [("fist+opposition", {"fist": i / 10, "thumb_opp": i / 10}) for i in range(11)]
         worst = {}
         _C["busy"] = True
         try:
@@ -287,20 +287,20 @@ class HANDRIG_OT_col_sweep(bpy.types.Operator):
             _C["busy"] = False; _C["last"] = None; _C["pending"] = True
         rows = sorted(((d, a, b, lab, vals) for (a, b), (d, lab, vals) in worst.items()))
         _C["sweep"] = rows
-        print(f"\n=== Kontrola rozsahu (bezpecna vzdalenost {margin*1000:.1f} mm) ===")
+        print(f"\n=== Range check (safety distance {margin*1000:.1f} mm) ===")
         if not rows:
-            print("  zadne kolize ani priblizeni pod bezpecnou vzdalenost")
+            print("  no collisions and no approach below the safety distance")
         for d, a, b, lab, vals in rows:
-            st = "PRUNIK" if d < 0 else "blizko"
+            st = "PENETR" if d < 0 else "close"
             v = ", ".join(f"{k}={x:.1f}" for k, x in vals.items())
             print(f"  {st:6s} {d*1000:6.2f} mm  {a:15s} – {b:15s}  ({lab}: {v})")
         n_pen = sum(1 for r in rows if r[0] < 0)
-        self.report({'INFO'}, f"Kolize: {n_pen} pruniku, {len(rows) - n_pen} priblizeni (vypis v terminalu)")
+        self.report({'INFO'}, f"Collisions: {n_pen} penetrations, {len(rows) - n_pen} close approaches (see terminal)")
         return {'FINISHED'}
 
 class HANDRIG_OT_col_refresh(bpy.types.Operator):
-    bl_idname = "handrig.col_refresh"; bl_label = "Prepocitat"
-    bl_description = "Znovu nacte proxy, prepocita kolize a vezme aktualni pozu jako platnou"
+    bl_idname = "handrig.col_refresh"; bl_label = "Recompute"
+    bl_description = "Reloads proxies, recomputes collisions and takes the current pose as valid"
     def execute(self, context):
         _C.update(proxies=None, last=None, valid=None, valid_map={}, ctrl=None, pending=True)
         return {'FINISHED'}
@@ -308,34 +308,34 @@ class HANDRIG_OT_col_refresh(bpy.types.Operator):
 # ---------- panel ----------
 class HANDRIG_PT_collisions(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'; bl_region_type = 'UI'
-    bl_category = "Hand Rig"; bl_label = "Hand Rig – kolize"
+    bl_category = "Hand Rig"; bl_label = "Hand Rig – collisions"
     @classmethod
     def poll(cls, context):
         return bpy.data.objects.get(RIG) is not None
     def draw(self, context):
         arm = bpy.data.objects.get(RIG); L = self.layout
         row = L.row(align=True)
-        row.prop(arm, '["col_enable"]', text="Kontrola kolizi")
+        row.prop(arm, '["col_enable"]', text="Collision check")
         row.operator("handrig.col_refresh", text="", icon='FILE_REFRESH')
         sub = L.column(); sub.enabled = bool(arm.get("col_enable", False))
-        sub.prop(arm, '["col_stop"]', text="Zastavit pohyb pri kolizi")
-        sub.prop(arm, '["col_margin_mm"]', text="Bezpecna vzdalenost [mm]", slider=True)
+        sub.prop(arm, '["col_stop"]', text="Stop motion on collision")
+        sub.prop(arm, '["col_margin_mm"]', text="Safety distance [mm]", slider=True)
         if arm.get("col_stop", False):
-            sub.label(text="Pri tazeni G/R se oprava provede po uvolneni", icon='INFO')
+            sub.label(text="With G/R dragging, correction applies on release", icon='INFO')
         res = _C["result"]
         box = L.box()
         if not arm.get("col_enable", False):
-            box.label(text="Kontrola vypnuta")
+            box.label(text="Check disabled")
         elif not res:
-            box.label(text="Bez kolizi", icon='CHECKMARK')
+            box.label(text="No collisions", icon='CHECKMARK')
         else:
             for a, b, d in res[:8]:
                 box.label(text=f"{a} – {b}: {d*1000:.1f} mm", icon='ERROR' if d < 0 else 'INFO')
             if len(res) > 8:
-                box.label(text=f"... a dalsich {len(res) - 8}")
+                box.label(text=f"... and {len(res) - 8} more")
         L.operator("handrig.col_sweep", icon='VIEWZOOM')
         if _C["sweep"]:
-            box = L.box(); box.label(text="Nejhorsi z kontroly rozsahu:")
+            box = L.box(); box.label(text="Worst from the range check:")
             for d, a, b, lab, vals in _C["sweep"][:6]:
                 box.label(text=f"{d*1000:.1f} mm  {a} – {b} ({lab})")
 
@@ -368,7 +368,7 @@ txt = bpy.data.texts.get("handrig_collisions.py") or bpy.data.texts.new("handrig
 txt.clear(); txt.write(MOD); txt.use_module = True
 exec(compile(MOD, "handrig_collisions.py", "exec"), {"__name__": "handrig_collisions"})
 
-print("\nFaze 4b hotova.")
-print(f"  Zastaveni pohybu pri kolizi: {'zapnuto' if STOP_DEFAULT else 'vypnuto'} "
-      f"(prepinac v panelu N -> Hand Rig -> 'Hand Rig – kolize')")
-print(f"  Bezpecna vzdalenost: {arm['col_margin_mm']} mm")
+print("\nPhase 4b done.")
+print(f"  Stop motion on collision: {'on' if STOP_DEFAULT else 'off'} "
+      f"(toggle in panel N -> Hand Rig -> 'Hand Rig – collisions')")
+print(f"  Safety distance: {arm['col_margin_mm']} mm")

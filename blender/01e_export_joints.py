@@ -1,24 +1,24 @@
 # =============================================================================
-# 01e_export_joints.py — Faze 1e: export stredu a os kloubu do JSON
+# 01e_export_joints.py — Phase 1e: export of joint centres and axes to JSON
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : vsechny Empties JC_* v kolekci "JointCenters"
-# Vystup    : JSON se stredy [mm], osami a parametry fitu (polomer, RMS, ...)
-#             -> archivace v repozitari (results/joint_centers.json)
-# Opakovani : ano – prepise soubor
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : all Empties JC_* in collection "JointCenters"
+# Output    : JSON with centres [mm], axes and fit parameters (radius, RMS, ...)
+#             -> archived in the repository (results/joint_centers.json)
+# Re-run    : yes – overwrites the file
 # =============================================================================
 import bpy, json, os
 from datetime import datetime
 
-# --- 1. Parametry ---
-# "//" = slozka .blend souboru; zmen na cestu do klonu repozitare, napr.
+# --- 1. Parameters ---
+# "//" = folder of the .blend file; change to a path in the repository clone, e.g.
 # "/Users/vojtechlorenc/Diplomova_prace_Lorenc/results/joint_centers.json"
 OUT = bpy.path.abspath("//joint_centers.json")
 
-# --- 2. Sber dat ---
+# --- 2. Collect data ---
 data = {"blend_file": os.path.basename(bpy.data.filepath),
         "exported": datetime.now().isoformat(timespec="seconds"),
-        "units": "mm (stredy), jednotkove vektory (osy)",
+        "units": "mm (centres), unit vectors (axes)",
         "joints": {}}
 coll = bpy.data.collections["JointCenters"]
 for o in sorted(coll.objects, key=lambda x: x.name):
@@ -34,7 +34,7 @@ for o in sorted(coll.objects, key=lambda x: x.name):
         rec[k] = v
     data["joints"][o.name[3:]] = rec
 
-# --- 3. Zapis ---
+# --- 3. Write ---
 with open(OUT, "w", encoding="utf-8") as fh:
     json.dump(data, fh, indent=2, ensure_ascii=False)
-print(f"Exportovano {len(data['joints'])} kloubu do {OUT}")
+print(f"Exported {len(data['joints'])} joints to {OUT}")

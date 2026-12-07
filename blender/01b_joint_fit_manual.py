@@ -1,30 +1,30 @@
 # =============================================================================
-# 01b_joint_fit_manual.py — Faze 1b: rucni fit kloubu na vybrane vrcholy
+# 01b_joint_fit_manual.py — Phase 1b: manual joint fit on selected vertices
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : aktivni mesh v Edit Mode s vybranou kloubni plochou
-# Vystup    : Empty JC_<JOINT>, vertex group JC_<JOINT> (pouzite body)
-# Opakovani : ano – prepise Empty a vertex group daneho kloubu
-# Pouziti   : loket, kde automaticka detekce (01a) selhala (siroka sterbina):
-#               JOINT="CAPITULUM",    FIT="SPHERE"   – kulova plocha capitula
-#               JOINT="TROCHLEA_CYL", FIT="CYLINDER" – cela plocha trochley
-#             (JC_TROCHLEA vytvari 01c ze zlabku trochley)
-# FIT       : SPHERE (robustni – iterativne vyrazuje body nad 2.5 x MAD),
-#             CYLINDER, CIRCLE (rovinna kruznice ve 3D)
-# Puvodni vysledky: CAPITULUM r=13.28 mm RMS=1.6 %, TROCHLEA_CYL r=11.63 mm
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : active mesh in Edit Mode with the articular surface selected
+# Output    : Empty JC_<JOINT>, vertex group JC_<JOINT> (points used)
+# Re-run    : yes – overwrites the Empty and vertex group of the joint
+# Usage     : elbow, where automatic detection (01a) failed (wide joint space):
+#               JOINT="CAPITULUM",    FIT="SPHERE"   – spherical surface of the capitulum
+#               JOINT="TROCHLEA_CYL", FIT="CYLINDER" – whole trochlear surface
+#             (JC_TROCHLEA is created by 01c from the trochlear groove)
+# FIT       : SPHERE (robust – iteratively rejects points above 2.5 x MAD),
+#             CYLINDER, CIRCLE (planar circle in 3D)
+# Original results: CAPITULUM r=13.28 mm RMS=1.6 %, TROCHLEA_CYL r=11.63 mm
 # =============================================================================
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 JOINT    = "CAPITULUM"   # "CAPITULUM" / "TROCHLEA_CYL" / ...
 FIT      = "SPHERE"      # "SPHERE" / "CYLINDER" / "CIRCLE"
 R_MAX_MM = 40.0
 
-# --- 2. Nacteni vybranych vrcholu (world, mm) ---
+# --- 2. Load selected vertices (world, mm) ---
 obj = bpy.context.active_object
-assert obj and obj.type == 'MESH', "Aktivni objekt musi byt mesh."
+assert obj and obj.type == 'MESH', "The active object must be a mesh."
 was_edit = obj.mode == 'EDIT'
 if was_edit:
     obj.update_from_editmode()
@@ -32,12 +32,12 @@ me = obj.data; n = len(me.vertices)
 sel = np.zeros(n, dtype=bool); me.vertices.foreach_get("select", sel)
 co = np.empty(n * 3, dtype=np.float32); me.vertices.foreach_get("co", co)
 co = co.reshape(-1, 3).astype(np.float64)[sel]
-assert len(co) >= 20, f"Vybrano jen {len(co)} vrcholu."
+assert len(co) >= 20, f"Only {len(co)} vertices selected."
 M = np.array(obj.matrix_world)
 P = (co @ M[:3, :3].T + M[:3, 3]) * 1000.0
 mu = P.mean(0); Y = P - mu
 
-# --- 3. Fity ---
+# --- 3. Fits ---
 def circle2d(Q):
     A = np.c_[2 * Q, np.ones(len(Q))]; b = (Q ** 2).sum(1)
     x, *_ = np.linalg.lstsq(A, b, rcond=None)
@@ -102,13 +102,13 @@ keep = np.ones(len(Y), bool)
 extra = ""
 if FIT == "SPHERE":
     c, r, rms, keep = fit_sphere_robust(Y); axis = np.array([0, 0, 1.0])
-    extra = f"  ponechano={keep.sum()}/{len(keep)} ({100*keep.mean():.0f} %)"
+    extra = f"  kept={keep.sum()}/{len(keep)} ({100*keep.mean():.0f} %)"
 elif FIT == "CYLINDER":
     c, axis, r, rms = fit_cylinder(Y)
 elif FIT == "CIRCLE":
     _, V = np.linalg.eigh(np.cov(Y.T)); axis = V[:, 0]; u, v = V[:, 2], V[:, 1]
     c2, r, rms = circle2d(np.c_[Y @ u, Y @ v]); c = c2[0] * u + c2[1] * v
-    planar = np.sqrt(((Y @ axis) ** 2).mean()); extra = f"  rovinnost_RMS={planar:.3f} mm"
+    planar = np.sqrt(((Y @ axis) ** 2).mean()); extra = f"  planarity_RMS={planar:.3f} mm"
 else:
     raise ValueError("FIT: SPHERE / CYLINDER / CIRCLE")
 c_mm = c + mu
@@ -130,7 +130,7 @@ emp.matrix_world = Matrix.Translation(Vector(c_mm / 1000.0)) @ rot
 emp["fit"] = FIT; emp["bone"] = obj.name; emp["n_pts"] = int(keep.sum()); emp["manual"] = True
 emp["radius_mm"] = float(r); emp["rms_mm"] = float(rms); emp["axis"] = [float(x) for x in axis]
 
-# --- 5. Ulozeni pouzitych bodu jako vertex group ---
+# --- 5. Store the points used as a vertex group ---
 idx = [int(i) for i in np.where(sel)[0][keep]]
 bpy.ops.object.mode_set(mode='OBJECT')
 vg = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
@@ -138,5 +138,5 @@ vg.remove(list(range(n))); vg.add(idx, 1.0, 'REPLACE')
 if was_edit:
     bpy.ops.object.mode_set(mode='EDIT')
 
-print(f"[{name}] {FIT} rucne na {obj.name}: n={len(P)}  r={r:.2f} mm  RMS={rms:.3f} mm "
+print(f"[{name}] {FIT} manual on {obj.name}: n={len(P)}  r={r:.2f} mm  RMS={rms:.3f} mm "
       f"({100*rms/r:.1f} %){extra}")

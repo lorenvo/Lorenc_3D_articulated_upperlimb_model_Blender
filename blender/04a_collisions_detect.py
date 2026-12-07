@@ -1,30 +1,30 @@
 # =============================================================================
-# 04a_collisions_detect.py — Faze 4a: detekce kolizi mezi kostmi prstu
+# 04a_collisions_detect.py — Phase 4a: collision detection between finger bones
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : HandRig (02–03c), meshe MC_*, Phal_* v rest poze
-# Vystup    : - decimovane kopie kosti COLPROXY_<kost> (mesh data, fake user, v rest poze)
-#             - vlastnosti na HandRig: col_enable, col_margin_mm
-#             - textovy blok "handrig_collisions.py" (Register): handler, ktery pri zmene
-#               pozy spocita nejmensi vzdalenost/pruniky dvojic kosti a obarvi je
-#               (cervena = prunik, oranzova = blize nez bezpecna vzdalenost),
-#               panel "Hand Rig – kolize" a operator "Zkontrolovat rozsah"
-# Opakovani : ano – proxy i textovy blok se vytvori znovu
-# Zavisi na : 02, 03a–03c
-# Metoda    : rigidni navazani -> svet. souradnice proxy = M_pose * M_rest^-1 * rest.
-#             Pro dvojice kosti s prekryvem AABB (+ rezerva) se pro vrcholy jedne kosti
-#             hleda nejblizsi bod na druhe (BVH); znamenko podle normaly -> zaporna
-#             hodnota = hloubka pruniku. Vynechane dvojice: spojene kloubem (sousedni
-#             segmenty tehoz prstu) a MC–MC (intermetakarpalni klouby).
-# Pozn.     : bezpecna vzdalenost zastupuje mekkou tkan (vychozi 2 mm), kontroluji
-#             se jen kosti (kuze/svaly zatim nejsou).
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : HandRig (02–03c), meshes MC_*, Phal_* in the rest pose
+# Output    : - decimated bone copies COLPROXY_<bone> (mesh data, fake user, rest pose)
+#             - properties on HandRig: col_enable, col_margin_mm
+#             - text block "handrig_collisions.py" (Register): a handler that, on every pose
+#               change, computes minimum distances/penetrations of bone pairs and colours them
+#               (red = penetration, orange = closer than the safety distance),
+#               panel "Hand Rig – collisions" and operator "Check range"
+# Re-run    : yes – proxies and the text block are recreated
+# Depends on: 02, 03a–03c
+# Method    : rigid binding -> world coordinates of a proxy = M_pose * M_rest^-1 * rest.
+#             For bone pairs with overlapping AABBs (+ margin) the closest point on the other
+#             bone is found for the vertices of one bone (BVH); sign from the normal -> negative
+#             value = penetration depth. Skipped pairs: joined by a joint (adjacent
+#             segments of the same finger) and MC–MC (intermetacarpal joints).
+# Notes     : the safety distance stands in for soft tissue (default 2 mm); only bones
+#             are checked (no skin/muscles yet).
 # =============================================================================
 import bpy
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 RIG = "HandRig"
-MARGIN_MM = 2.0        # bezpecna vzdalenost [mm]
-TARGET_FACES = 1000    # cilovy pocet ploch proxy (rychlost vs presnost)
+MARGIN_MM = 2.0        # safety distance [mm]
+TARGET_FACES = 1000    # target face count of proxies (speed vs accuracy)
 FINGERS = ["II", "III", "IV", "V"]
 
 arm = bpy.data.objects[RIG]
@@ -32,7 +32,7 @@ scene = bpy.context.scene
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-# zdrojovy mesh -> (DEF kost, prst, segment 0=MC 1=prox 2=inter 3=dist)
+# source mesh -> (DEF bone, finger, segment 0=MC 1=prox 2=inter 3=dist)
 MAP = {"MC_I": ("DEF_mc_I", "I", 0), "Phal_I_Prox": ("DEF_pp_I", "I", 1),
        "Phal_I_Dist": ("DEF_dp_I", "I", 2)}
 for f in FINGERS:
@@ -41,8 +41,8 @@ for f in FINGERS:
     MAP[f"Phal_{f}_Inter"] = (f"DEF_mp_{f}", f, 2)
     MAP[f"Phal_{f}_Dist"] = (f"DEF_dp_{f}", f, 3)
 
-# --- 2. Decimovane proxy v rest poze (world souradnice) ---
-print("\n=== Proxy pro kolize ===")
+# --- 2. Decimated proxies in the rest pose (world coordinates) ---
+print("\n=== Collision proxies ===")
 for src, (bone, finger, seg) in MAP.items():
     o = bpy.data.objects[src]
     old = bpy.data.meshes.get(f"COLPROXY_{src}")
@@ -61,19 +61,19 @@ for src, (bone, finger, seg) in MAP.items():
     pm["bone"] = bone; pm["finger"] = finger; pm["seg"] = seg; pm["src"] = src
     pm.use_fake_user = True
     bpy.data.objects.remove(tmp, do_unlink=True); bpy.data.meshes.remove(tmp_me)
-    print(f"  {src:15s} -> {bone:12s} ploch {len(o.data.polygons):6d} -> {len(pm.polygons):5d}")
+    print(f"  {src:15s} -> {bone:12s} faces {len(o.data.polygons):6d} -> {len(pm.polygons):5d}")
 
-# --- 3. Vlastnosti a zobrazeni barev objektu ---
+# --- 3. Properties and object-colour display ---
 arm["col_enable"] = True
 arm["col_margin_mm"] = MARGIN_MM
 arm.id_properties_ui("col_margin_mm").update(min=0.0, max=10.0, soft_min=0.0, soft_max=10.0,
-                                             description="Bezpecna vzdalenost (mekka tkan) [mm]")
+                                             description="Safety distance (soft tissue) [mm]")
 for scr in bpy.data.screens:
     for area in scr.areas:
         if area.type == 'VIEW_3D':
             area.spaces.active.shading.color_type = 'OBJECT'
 
-# --- 4. Modul kolizi (textovy blok, registruje se pri otevreni souboru) ---
+# --- 4. Collision module (text block, registered when the file is opened) ---
 MOD = r'''
 import bpy
 import numpy as np
@@ -97,7 +97,7 @@ def _load():
         T = np.empty(len(me.loop_triangles) * 3, np.int32)
         me.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3)
         v0, v1, v2 = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
-        if np.einsum('ij,ij->i', v0, np.cross(v1, v2)).sum() < 0:   # normaly ven
+        if np.einsum('ij,ij->i', v0, np.cross(v1, v2)).sum() < 0:   # outward normals
             T = T[:, ::-1]
         prox[me["src"]] = dict(bone=me["bone"], finger=me["finger"], seg=int(me["seg"]),
                                P=P, T=T.tolist())
@@ -106,7 +106,7 @@ def _load():
         for b in names[i + 1:]:
             A, B = prox[a], prox[b]
             if A["finger"] == B["finger"] and abs(A["seg"] - B["seg"]) <= 1:
-                continue                                   # spojene kloubem
+                continue                                   # joined by a joint
             if A["seg"] == 0 and B["seg"] == 0:
                 continue                                   # MC–MC
             pairs.append((a, b))
@@ -132,7 +132,7 @@ def _clear(P, tree, box):
     return best
 
 def check(arm, margin):
-    """Vrati [(kost_a, kost_b, nejmensi_vzdalenost_m)] pro dvojice blize nez margin."""
+    """Returns [(bone_a, bone_b, min_distance_m)] for pairs closer than margin."""
     if _C["proxies"] is None:
         _load()
     prox = _C["proxies"]
@@ -203,8 +203,8 @@ def _handrig_col_handler(scene, depsgraph):
         _C["busy"] = False
 
 class HANDRIG_OT_col_sweep(bpy.types.Operator):
-    bl_idname = "handrig.col_sweep"; bl_label = "Zkontrolovat rozsah"
-    bl_description = "Projde posuvniky pest / roztazeni / opozice (FK) a najde kolize"
+    bl_idname = "handrig.col_sweep"; bl_label = "Check range"
+    bl_description = "Sweeps the fist / spread / opposition sliders (FK) and reports collisions"
     def execute(self, context):
         arm = bpy.data.objects.get(RIG)
         _load()
@@ -213,10 +213,10 @@ class HANDRIG_OT_col_sweep(bpy.types.Operator):
         saved = {k: arm[k] for k in keys}
         tips = [pb for pb in arm.pose.bones if pb.name.startswith("CTRL_ik_tip_")]
         saved_ik = {pb.name: pb["ik_fk"] for pb in tips}
-        tests = [("pest", {"fist": i / 10}) for i in range(11)]
-        tests += [("roztazeni", {"spread": -1 + i / 10}) for i in range(21)]
-        tests += [("opozice", {"thumb_opp": i / 10}) for i in range(11)]
-        tests += [("pest+opozice", {"fist": i / 10, "thumb_opp": i / 10}) for i in range(11)]
+        tests = [("fist", {"fist": i / 10}) for i in range(11)]
+        tests += [("spread", {"spread": -1 + i / 10}) for i in range(21)]
+        tests += [("opposition", {"thumb_opp": i / 10}) for i in range(11)]
+        tests += [("fist+opposition", {"fist": i / 10, "thumb_opp": i / 10}) for i in range(11)]
         worst = {}
         _C["busy"] = True
         try:
@@ -239,20 +239,20 @@ class HANDRIG_OT_col_sweep(bpy.types.Operator):
             _C["busy"] = False; _C["last"] = None
         rows = sorted(((d, a, b, lab, vals) for (a, b), (d, lab, vals) in worst.items()))
         _C["sweep"] = rows
-        print(f"\n=== Kontrola rozsahu (bezpecna vzdalenost {margin*1000:.1f} mm) ===")
+        print(f"\n=== Range check (safety distance {margin*1000:.1f} mm) ===")
         if not rows:
-            print("  zadne kolize ani priblizeni pod bezpecnou vzdalenost")
+            print("  no collisions and no approach below the safety distance")
         for d, a, b, lab, vals in rows:
-            st = "PRUNIK" if d < 0 else "blizko"
+            st = "PENETR" if d < 0 else "close"
             v = ", ".join(f"{k}={x:.1f}" for k, x in vals.items())
             print(f"  {st:6s} {d*1000:6.2f} mm  {a:15s} – {b:15s}  ({lab}: {v})")
         n_pen = sum(1 for r in rows if r[0] < 0)
-        self.report({'INFO'}, f"Kolize: {n_pen} pruniku, {len(rows) - n_pen} priblizeni (vypis v terminalu)")
+        self.report({'INFO'}, f"Collisions: {n_pen} penetrations, {len(rows) - n_pen} close approaches (see terminal)")
         return {'FINISHED'}
 
 class HANDRIG_OT_col_refresh(bpy.types.Operator):
-    bl_idname = "handrig.col_refresh"; bl_label = "Prepocitat"
-    bl_description = "Znovu nacte proxy a prepocita kolize"
+    bl_idname = "handrig.col_refresh"; bl_label = "Recompute"
+    bl_description = "Reloads proxies and recomputes collisions"
     def execute(self, context):
         _C["proxies"] = None; _C["last"] = None
         _handrig_col_handler(context.scene, None)
@@ -260,31 +260,31 @@ class HANDRIG_OT_col_refresh(bpy.types.Operator):
 
 class HANDRIG_PT_collisions(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'; bl_region_type = 'UI'
-    bl_category = "Hand Rig"; bl_label = "Hand Rig – kolize"
+    bl_category = "Hand Rig"; bl_label = "Hand Rig – collisions"
     @classmethod
     def poll(cls, context):
         return bpy.data.objects.get(RIG) is not None
     def draw(self, context):
         arm = bpy.data.objects.get(RIG); L = self.layout
         row = L.row(align=True)
-        row.prop(arm, '["col_enable"]', text="Kontrola kolizi")
+        row.prop(arm, '["col_enable"]', text="Collision check")
         row.operator("handrig.col_refresh", text="", icon='FILE_REFRESH')
-        L.prop(arm, '["col_margin_mm"]', text="Bezpecna vzdalenost [mm]", slider=True)
+        L.prop(arm, '["col_margin_mm"]', text="Safety distance [mm]", slider=True)
         res = _C["result"]
         box = L.box()
         if not arm.get("col_enable", False):
-            box.label(text="Kontrola vypnuta")
+            box.label(text="Check disabled")
         elif not res:
-            box.label(text="Bez kolizi", icon='CHECKMARK')
+            box.label(text="No collisions", icon='CHECKMARK')
         else:
             for a, b, d in res[:8]:
                 icon = 'ERROR' if d < 0 else 'INFO'
                 box.label(text=f"{a} – {b}: {d*1000:.1f} mm", icon=icon)
             if len(res) > 8:
-                box.label(text=f"... a dalsich {len(res) - 8}")
+                box.label(text=f"... and {len(res) - 8} more")
         L.operator("handrig.col_sweep", icon='VIEWZOOM')
         if _C["sweep"]:
-            box = L.box(); box.label(text="Nejhorsi z kontroly rozsahu:")
+            box = L.box(); box.label(text="Worst from the range check:")
             for d, a, b, lab, vals in _C["sweep"][:6]:
                 box.label(text=f"{d*1000:.1f} mm  {a} – {b} ({lab})")
 
@@ -312,12 +312,12 @@ txt.clear(); txt.write(MOD); txt.use_module = True
 ns = {"__name__": "handrig_collisions"}
 exec(compile(MOD, "handrig_collisions.py", "exec"), ns)
 
-# --- 5. Kontrola v aktualni poze ---
+# --- 5. Check of the current pose ---
 ns["_load"]()
 bpy.context.view_layer.update()
 res = ns["check"](arm, MARGIN_MM / 1000.0)
-print(f"\nDvojic ke kontrole: {len(ns['_C']['pairs'])}")
-print(f"Aktualni poza – dvojice blize nez {MARGIN_MM} mm: {len(res)}")
+print(f"\nPairs checked: {len(ns['_C']['pairs'])}")
+print(f"Current pose – pairs closer than {MARGIN_MM} mm: {len(res)}")
 for a, b, d in res[:15]:
-    print(f"  {'PRUNIK' if d < 0 else 'blizko':6s} {d*1000:6.2f} mm  {a} – {b}")
-print("\nFaze 4a hotova. Panel: N -> Hand Rig -> 'Hand Rig – kolize'")
+    print(f"  {'PENETR' if d < 0 else 'close':6s} {d*1000:6.2f} mm  {a} – {b}")
+print("\nPhase 4a done. Panel: N -> Hand Rig -> 'Hand Rig – collisions'")

@@ -1,19 +1,19 @@
 # =============================================================================
-# 01d_check_axes.py — Faze 1d: ciselna kontrola os kloubu
+# 01d_check_axes.py — Phase 1d: numerical check of joint axes
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : Empties JC_* (01a), meshe clanku, Trapezium, MC_I
-# Vystup    : jen vypis do terminalu (scenu nemeni)
-# Opakovani : ano
-# Kriteria  : osa vs dlouha osa clanku 75–90 deg; PIP vs DIP tehoz prstu < ~15 deg;
-#             CMC I: FE a AA priblizne kolme, stred FE uvnitr trapezia, AA uvnitr MC I
-# Puvodni vysledky: 82.8–89.8 deg; 5.9–10.9 deg; FE vs AA 80.8 deg, obe uvnitr
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : Empties JC_* (01a), phalanx meshes, Trapezium, MC_I
+# Output    : terminal output only (scene unchanged)
+# Re-run    : yes
+# Criteria  : axis vs phalanx long axis 75–90 deg; PIP vs DIP of the same finger < ~15 deg;
+#             CMC I: FE and AA roughly perpendicular, FE centre inside the trapezium, AA inside MC I
+# Original results: 82.8–89.8 deg; 5.9–10.9 deg; FE vs AA 80.8 deg, both inside
 # =============================================================================
 import bpy
 import numpy as np
 from mathutils import Vector
 
-# --- 1. Pomocne funkce ---
+# --- 1. Helper functions ---
 def emp(name):
     o = bpy.data.objects[name]
     return np.array(o.matrix_world.translation), np.array(o["axis"], float)
@@ -37,8 +37,8 @@ def inside(objname, p):
     d = (pl - loc).length * 1000
     return ((pl - loc).dot(nor) < 0), d
 
-# --- 2. Osa vs dlouha osa clanku ---
-print("\n=== Osa vs dlouha osa clanku (ocekavano 75–90 deg) ===")
+# --- 2. Axis vs phalanx long axis ---
+print("\n=== Axis vs phalanx long axis (expected 75–90 deg) ===")
 checks = [("IP_I", "Phal_I_Prox")]
 for f in ["II", "III", "IV", "V"]:
     checks += [(f"PIP_{f}", f"Phal_{f}_Prox"), (f"DIP_{f}", f"Phal_{f}_Inter")]
@@ -47,16 +47,16 @@ for j, bone in checks:
     print(f"  {j:7s} vs {bone:15s}: {ang(a, long_axis(bone)):5.1f} deg")
 
 # --- 3. PIP vs DIP ---
-print("\n=== PIP vs DIP tehoz prstu (ocekavano < ~15 deg) ===")
+print("\n=== PIP vs DIP of the same finger (expected < ~15 deg) ===")
 for f in ["II", "III", "IV", "V"]:
     print(f"  {f:3s}: {ang(emp(f'JC_PIP_{f}')[1], emp(f'JC_DIP_{f}')[1]):5.1f} deg")
 
 # --- 4. CMC I ---
 print("\n=== CMC I ===")
 cFE, aFE = emp("JC_CMC_I_FE"); cAA, aAA = emp("JC_CMC_I_AA")
-print(f"  uhel FE vs AA: {ang(aFE, aAA):5.1f} deg")
+print(f"  angle FE vs AA: {ang(aFE, aAA):5.1f} deg")
 for nm, c, b in [("FE", cFE, "Trapezium"), ("AA", cAA, "MC_I")]:
     ins, d = inside(b, c)
-    print(f"  stred {nm}: {'UVNITR' if ins else 'MIMO'} {b} (vzdalenost od povrchu {d:.1f} mm)")
-print(f"  FE vs dlouha osa MC_I: {ang(aFE, long_axis('MC_I')):5.1f} deg, "
-      f"AA vs dlouha osa MC_I: {ang(aAA, long_axis('MC_I')):5.1f} deg")
+    print(f"  centre {nm}: {'INSIDE' if ins else 'OUTSIDE'} {b} (distance from surface {d:.1f} mm)")
+print(f"  FE vs MC_I long axis: {ang(aFE, long_axis('MC_I')):5.1f} deg, "
+      f"AA vs MC_I long axis: {ang(aAA, long_axis('MC_I')):5.1f} deg")

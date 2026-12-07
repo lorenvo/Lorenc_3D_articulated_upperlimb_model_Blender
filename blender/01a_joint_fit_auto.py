@@ -1,37 +1,37 @@
 # =============================================================================
-# 01a_joint_fit_auto.py — Faze 1a: automaticka detekce kloubnich ploch + fity
+# 01a_joint_fit_auto.py — Phase 1a: automatic articular-surface detection + fits
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : meshe kosti v metrech (00a, 00b)
-# Vystup    : Empties JC_<kloub> v kolekci "JointCenters" (stred, osa, polomer,
-#             RMS, validace protilehlou plochou), vertex groups JC_<kloub>
-#             (konvexni plocha) a JC_<kloub>_P (protilehla plocha)
-# Opakovani : ano – prepise sve Empties a vertex groups
-# Metoda    : kloubni plocha = vrcholy blize nez d_min + D_EXTRA k sousedni kosti
-#             s normalou mirici k ni (CT nezobrazuje chrupavku, mezera ~ jeji
-#             tloustka). Fity: koule (Gauss-Newton), valec (osa omezena na kuzel
-#             kolem ML smeru kosti z PCA), sedlo (kvadraticka plocha -> 2 hlavni
-#             krivosti -> 2 mimobezne osy, Hollister).
-# POZOR     : loket se fituje rucne (01b, 01c) – v tomto skriptu zamerne neni,
-#             aby neprepsal JC_CAPITULUM a JC_TROCHLEA.
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : bone meshes in metres (00a, 00b)
+# Output    : Empties JC_<joint> in collection "JointCenters" (centre, axis, radius,
+#             RMS, validation by the opposing surface), vertex groups JC_<joint>
+#             (convex surface) and JC_<joint>_P (opposing surface)
+# Re-run    : yes – overwrites its Empties and vertex groups
+# Method    : articular surface = vertices closer than d_min + D_EXTRA to the adjacent bone
+#             with the normal facing it (CT does not show cartilage, gap ~ its
+#             thickness). Fits: sphere (Gauss-Newton), cylinder (axis restricted to a cone
+#             around the bone's ML direction from PCA), saddle (quadric surface -> 2 principal
+#             curvatures -> 2 skew axes, Hollister).
+# WARNING   : the elbow is fitted manually (01b, 01c) – deliberately absent here
+#             so that JC_CAPITULUM and JC_TROCHLEA are not overwritten.
 # =============================================================================
 import bpy, time
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-# --- 1. Parametry ---
-D_EXTRA  = 2.0    # mm nad minimalni mezerou mezi kostmi
-D_CAP    = 6.0    # mm absolutni strop vzdalenosti
-EPS_PEN  = 0.3    # mm – body blizsi nez toto se berou bez ohledu na normalu
-R_MAX_MM = 30.0   # mez polomeru valce
+# --- 1. Parameters ---
+D_EXTRA  = 2.0    # mm above the minimum gap between bones
+D_CAP    = 6.0    # mm absolute distance cap
+EPS_PEN  = 0.3    # mm – points closer than this are taken regardless of the normal
+R_MAX_MM = 30.0   # cylinder radius limit
 MIN_PTS  = 30
 
 def J(name, bone, partners, fit, ref=None, dex=D_EXTRA, cap=D_CAP, prior=None, cone=30.0):
     return dict(name=name, bone=bone, partners=partners, fit=fit, ref=ref,
                 dex=dex, cap=cap, prior=prior, cone=cone)
 
-# REF omezi vyber na polovinu kosti blize k objektu REF
+# REF restricts the selection to the half of the bone closer to object REF
 JOINTS = [
     J("ULNAR_HEAD",    "Ulna",        ["Radius"],              "SPHERE",   ref="Lunatum"),
     J("RADIOCARPAL",   "Radius",      ["Scaphoid", "Lunatum"], "SPHERE"),
@@ -47,7 +47,7 @@ for f in ["II", "III", "IV", "V"]:
         J(f"DIP_{f}", f"Phal_{f}_Inter", [f"Phal_{f}_Dist"],  "CYLINDER", prior="ML"),
     ]
 
-# --- 2. Geometrie (world, mm) ---
+# --- 2. Geometry (world, mm) ---
 _cache = {}
 def geo(name):
     if name in _cache:
@@ -96,7 +96,7 @@ def contact(a, partners, ref, dex, cap):
     diag.update(n_thr=int(within.sum()), p=np.percentile(d, [5, 25, 50]))
     return sel, dmin, thr, diag
 
-# --- 3. Fity ---
+# --- 3. Fits ---
 def fit_sphere(X):
     mu = X.mean(0); Y = X - mu
     A = np.c_[2 * Y, np.ones(len(Y))]; b = (Y ** 2).sum(1)
@@ -180,7 +180,7 @@ def fit_saddle(X, toward):
         axes["partner" if k[i] > 0 else "own"] = dict(c=p0 + n / k[i], a=ax, r=abs(1 / k[i]))
     return axes, rms, (k[0] * k[1] < 0)
 
-# --- 4. Vystupy do sceny ---
+# --- 4. Scene outputs ---
 coll = bpy.data.collections.get("JointCenters")
 if coll is None:
     coll = bpy.data.collections.new("JointCenters")
@@ -212,11 +212,11 @@ def perp_dist(p, a, q):
 def ang(a, b):
     return np.degrees(np.arccos(min(1.0, abs(a @ b))))
 
-# --- 5. Hlavni smycka ---
+# --- 5. Main loop ---
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-print("\n=== FAZE 1a – automaticky fit kloubu ===")
+print("\n=== PHASE 1a – automatic joint fit ===")
 T0 = time.time()
 for jd in JOINTS:
     Jn, a, partners, fit = jd["name"], jd["bone"], jd["partners"], jd["fit"]
@@ -230,9 +230,9 @@ for jd in JOINTS:
     pct = dg.get("p", [np.nan] * 3)
     diag = (f"gap_min={dmin:.2f} thr={thr:.2f} gap_p5/25/50={pct[0]:.1f}/{pct[1]:.1f}/{pct[2]:.1f} "
             f"n_thr={dg.get('n_thr', 0)} n_sel={len(PA)}"
-            f"{' (normaly otoceny)' if geo(a)['flipped'] else ''}")
+            f"{' (normals flipped)' if geo(a)['flipped'] else ''}")
     if len(PA) < MIN_PTS:
-        print(f"[{Jn:13s}] !! malo bodu | {diag}")
+        print(f"[{Jn:13s}] !! too few points | {diag}")
         continue
     meta = dict(fit=fit, bone=a, partners=",".join(partners), n_pts=int(len(PA)),
                 gap_min_mm=float(dmin), thr_mm=float(thr))
@@ -243,7 +243,7 @@ for jd in JOINTS:
         val = ""
         if len(PB) >= MIN_PTS:
             cB, rB, _ = fit_sphere(PB)
-            val = f" | protilehla: dc={np.linalg.norm(c - cB):.2f} mm rP={rB:.1f}"
+            val = f" | opposing: dc={np.linalg.norm(c - cB):.2f} mm rP={rB:.1f}"
         meta.update(radius_mm=float(r), rms_mm=float(rms))
         make_empty(f"JC_{Jn}", c, np.array([0, 0, 1.0]), 'SPHERE', r / 1000.0, meta)
         print(f"    r={r:5.2f} RMS={rms:.3f} ({100*rms/r:4.1f} %){val}")
@@ -252,36 +252,36 @@ for jd in JOINTS:
         prior = geo(a)["ml"] if jd["prior"] == "ML" else None
         p, ax, r, rms = fit_cylinder(PA, prior, jd["cone"])
         dev = ang(ax, prior) if prior is not None else np.nan
-        edge = "  !! na okraji kuzelu" if prior is not None and dev > jd["cone"] - 1 else ""
+        edge = "  !! at the cone boundary" if prior is not None and dev > jd["cone"] - 1 else ""
         val = ""
         if len(PB) >= MIN_PTS:
             pB, axB, rB, _ = fit_cylinder(PB, prior, jd["cone"])
-            val = (f" | protilehla: uhel={ang(ax, axB):4.1f} deg d_perp={perp_dist(p, ax, pB):.2f} mm"
+            val = (f" | opposing: angle={ang(ax, axB):4.1f} deg d_perp={perp_dist(p, ax, pB):.2f} mm"
                    f" rP={rB:.1f}")
         meta.update(radius_mm=float(r), rms_mm=float(rms), axis=[float(x) for x in ax],
                     prior_dev_deg=float(dev))
         make_empty(f"JC_{Jn}", p, ax, 'SINGLE_ARROW', 0.02, meta)
-        print(f"    r={r:5.2f} RMS={rms:.3f} ({100*rms/r:4.1f} %) odchylka_od_ML={dev:4.1f} deg"
+        print(f"    r={r:5.2f} RMS={rms:.3f} ({100*rms/r:4.1f} %) deviation_from_ML={dev:4.1f} deg"
               f"{val}{edge}")
 
     elif fit == "SADDLE":
         toward = PB.mean(0) - PA.mean(0); toward /= np.linalg.norm(toward)
         axA, rmsA, sadA = fit_saddle(PA, toward)    # trapezium: own = FE
         axB, rmsB, sadB = fit_saddle(PB, -toward)   # MC I:      own = AA
-        # kazda osa z plochy, ktera je v danem smeru konvexni (stred uvnitr vlastni kosti)
+        # each axis from the surface that is convex in that direction (centre inside its own bone)
         FE, AA = axA.get("own"), axB.get("own")
         FEv, AAv = axB.get("partner"), axA.get("partner")
-        print(f"    sedlo trapezium={'ANO' if sadA else 'NE !!'}  MC_I={'ANO' if sadB else 'NE !!'}"
+        print(f"    saddle trapezium={'YES' if sadA else 'NO !!'}  MC_I={'YES' if sadB else 'NO !!'}"
               f"  RMS={rmsA:.3f}/{rmsB:.3f}")
         for key, A_, V_ in [("FE", FE, FEv), ("AA", AA, AAv)]:
             if A_ is None:
-                print(f"    CMC_I_{key}: nelze urcit"); continue
+                print(f"    CMC_I_{key}: cannot be determined"); continue
             s = ""
             if V_ is not None:
-                s = (f" | protilehla: r={V_['r']:5.2f} uhel={ang(A_['a'], V_['a']):4.1f} deg"
+                s = (f" | opposing: r={V_['r']:5.2f} angle={ang(A_['a'], V_['a']):4.1f} deg"
                      f" d_perp={perp_dist(A_['c'], A_['a'], V_['c']):.2f} mm")
             make_empty(f"JC_CMC_I_{key}", A_["c"], A_["a"], 'SINGLE_ARROW', 0.02,
                        dict(meta, radius_mm=float(A_["r"]), axis=[float(x) for x in A_["a"]]))
             print(f"    CMC_I_{key}: r={A_['r']:5.2f} mm{s}")
 
-print(f"\nHotovo za {time.time()-T0:.0f} s.")
+print(f"\nDone in {time.time()-T0:.0f} s.")

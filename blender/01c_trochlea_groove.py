@@ -1,33 +1,33 @@
 # =============================================================================
-# 01c_trochlea_groove.py — Faze 1c: dno zlabku trochley + kontrola osy lokte
+# 01c_trochlea_groove.py — Phase 1c: trochlear groove floor + elbow axis check
 # -----------------------------------------------------------------------------
-# Projekt   : Diplomova prace – rig horni koncetiny (Blender 4.5.3)
-# Vstup     : vertex group a Empty JC_TROCHLEA_CYL (01b, CYLINDER), JC_CAPITULUM
-# Vystup    : Empty JC_TROCHLEA (stred kruznice dna zlabku, normala = osa),
-#             vertex group JC_TROCHLEA (pas kolem dna zlabku)
-# Opakovani : ano
-# Metoda    : profil medianu polomeru podel osy valce -> minimum = dno zlabku;
-#             pas +-BAND_MM kolem minima -> rovina (PCA) + kruznice.
-#             Osa lokte = spojnice CAPITULUM -> TROCHLEA (stredy koule a kruznice).
-# Puvodni vysledky: r=10.13 mm, RMS 1.6 %, vzdalenost stredu 22.7 mm,
-#             uhel k ose valce trochley 7.5 deg
+# Project   : Master's thesis – upper-limb rig (Blender 4.5.3)
+# Input     : vertex group and Empty JC_TROCHLEA_CYL (01b, CYLINDER), JC_CAPITULUM
+# Output    : Empty JC_TROCHLEA (centre of the groove-floor circle, normal = axis),
+#             vertex group JC_TROCHLEA (band around the groove floor)
+# Re-run    : yes
+# Method    : profile of the median radius along the cylinder axis -> minimum = groove floor;
+#             band +-BAND_MM around the minimum -> plane (PCA) + circle.
+#             Elbow axis = line CAPITULUM -> TROCHLEA (sphere and circle centres).
+# Original results: r=10.13 mm, RMS 1.6 %, centre distance 22.7 mm,
+#             angle to the trochlear cylinder axis 7.5 deg
 # =============================================================================
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-# --- 1. Parametry ---
+# --- 1. Parameters ---
 OBJ     = "Humerus"
-SRC     = "JC_TROCHLEA_CYL"   # vertex group i Empty z valcoveho fitu
+SRC     = "JC_TROCHLEA_CYL"   # vertex group and Empty from the cylinder fit
 OUT     = "TROCHLEA"
-BIN_MM  = 1.0                 # sirka binu profilu podel osy
-BAND_MM = 1.5                 # polosirka pasu kolem dna zlabku
-EDGE    = 0.15                # ignorovany podil okraju (hrany trochley)
+BIN_MM  = 1.0                 # profile bin width along the axis
+BAND_MM = 1.5                 # half-width of the band around the groove floor
+EDGE    = 0.15                # ignored fraction at the ends (trochlear ridges)
 
 if bpy.context.object and bpy.context.object.mode != 'OBJECT':
     bpy.ops.object.mode_set(mode='OBJECT')
 
-# --- 2. Body trochley (world, mm) ---
+# --- 2. Trochlear points (world, mm) ---
 obj = bpy.data.objects[OBJ]; me = obj.data
 gi = obj.vertex_groups[SRC].index
 idx = np.array([v.index for v in me.vertices if any(g.group == gi for g in v.groups)])
@@ -42,7 +42,7 @@ c0 = np.array(emp_src.matrix_world.translation) * 1000.0
 d = P - c0; t = d @ a
 rho = np.linalg.norm(d - np.outer(t, a), axis=1)
 
-# --- 3. Profil polomeru podel osy ---
+# --- 3. Radius profile along the axis ---
 edges = np.arange(t.min(), t.max() + BIN_MM, BIN_MM)
 ctr, med = [], []
 for lo, hi in zip(edges[:-1], edges[1:]):
@@ -56,12 +56,12 @@ valid = (ctr > t.min() + EDGE * L) & (ctr < t.max() - EDGE * L)
 i0 = np.where(valid)[0][np.argmin(sm[valid])]
 t0 = ctr[i0]
 
-print("\nProfil polomeru trochley (t = poloha podel osy, rho = median polomer):")
+print("\nTrochlear radius profile (t = position along the axis, rho = median radius):")
 for ci, mi in zip(ctr, med):
-    mark = "  <-- dno zlabku" if ci == t0 else ""
+    mark = "  <-- groove floor" if ci == t0 else ""
     print(f"  t={ci:7.1f} mm  rho={mi:6.2f} mm{mark}")
 
-# --- 4. Pas kolem dna zlabku -> kruznice ---
+# --- 4. Band around the groove floor -> circle ---
 band = np.abs(t - t0) < BAND_MM
 Pb = P[band]; mu = Pb.mean(0); Y = Pb - mu
 _, V = np.linalg.eigh(np.cov(Y.T)); n = V[:, 0]
@@ -96,11 +96,11 @@ vg = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
 vg.remove(list(range(len(me.vertices)))); vg.add([int(i) for i in idx[band]], 1.0, 'REPLACE')
 
 print(f"\n[{name}] n={band.sum()}  r={r:.2f} mm  RMS={rms:.3f} mm ({100*rms/r:.1f} %)"
-      f"  rovinnost_RMS={planar:.3f} mm  uhel(normala, osa valce)="
+      f"  planarity_RMS={planar:.3f} mm  angle(normal, cylinder axis)="
       f"{np.degrees(np.arccos(min(1, abs(n @ a)))):.1f} deg")
 
-# --- 6. Kontrola osy lokte ---
+# --- 6. Elbow axis check ---
 cap = np.array(bpy.data.objects["JC_CAPITULUM"].matrix_world.translation) * 1000.0
 e = c_mm - cap; dist = np.linalg.norm(e); e /= dist
-print(f"Osa lokte CAPITULUM->TROCHLEA: delka={dist:.1f} mm, "
-      f"uhel k ose TROCHLEA_CYL={np.degrees(np.arccos(min(1, abs(e @ a)))):.1f} deg")
+print(f"Elbow axis CAPITULUM->TROCHLEA: length={dist:.1f} mm, "
+      f"angle to TROCHLEA_CYL axis={np.degrees(np.arccos(min(1, abs(e @ a)))):.1f} deg")
