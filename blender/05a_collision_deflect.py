@@ -26,8 +26,8 @@
 #             Large input changes are split into sub-steps (STEP_DEG) -> path-dependent
 #             result, as in real motion. Baking evaluates the timeline frame by frame
 #             and keys the MCH_cor_* rotations.
-# Limits    : bones only (safety distance stands in for soft tissue); with G/R dragging
-#             the trajectory is resolved after release; an IK target inside another
+# Limits    : bones only (safety distance stands in for soft tissue); while dragging
+#             with G/R the deflection is live but without sub-steps; an IK target inside another
 #             bone ends at the closest collision-free pose.
 # =============================================================================
 import bpy
